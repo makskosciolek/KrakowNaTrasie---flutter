@@ -1,0 +1,60 @@
+# Kraków na Trasie – Flutter
+
+Utrudnienia w komunikacji miejskiej w Krakowie na żywo. To jest wersja **Flutter** aplikacji
+z repozytorium [Krakow-na-Trasie-Swift](https://github.com/KrystianDlugosz/Krakow-na-Trasie-Swift) –
+te same funkcje, ten sam model obiektowy i ta sama baza Supabase (skrypty SQL są w repo Swift, w folderze `sql/`).
+
+## Pobranie gotowej aplikacji (.exe)
+
+Po każdym pushu GitHub Actions buduje wersję na Windows:
+
+1. Wejdź w **Releases** (prawa kolumna repozytorium) i pobierz `KrakowNaTrasie-Windows.zip`
+   (albo: zakładka **Actions** → ostatni przebieg → artefakt `KrakowNaTrasie-Windows`).
+2. Rozpakuj **cały** folder.
+3. Uruchom `KrakowNaTrasie.exe` (pliki `.dll` i folder `data` muszą zostać obok exe).
+
+Konta testowe (z `sql/03_konta_testowe.sql`):
+
+| Login | Hasło | Rola |
+|---|---|---|
+| `kierowca` | `Kierowca123` | Kierowca (zweryfikowany, głos ×3) |
+| `zglaszajacy` | `Zglaszajacy123` | Zgłaszający |
+
+Pasażer = gość bez konta („Przeglądaj bez logowania”).
+
+## Klucze Supabase
+
+Klucze nie są w repozytorium (jak `Sekrety.swift` w wersji iOS).
+
+- **GitHub Actions**: *Settings → Secrets and variables → Actions → New repository secret*:
+  `SUPABASE_URL` (np. `https://xxxx.supabase.co`) i `SUPABASE_KEY` (klucz **publishable**, nigdy *secret*).
+- **Lokalnie**: skopiuj `sekrety.example.json` do `sekrety.json` (jest w `.gitignore`) i wpisz klucze.
+
+## Uruchamianie lokalnie
+
+```bash
+flutter create --platforms=windows --project-name krakow_na_trasie .   # tylko za pierwszym razem
+flutter pub get
+flutter run -d windows --dart-define-from-file=sekrety.json
+```
+
+Własny plik exe: `flutter build windows --release --dart-define-from-file=sekrety.json`
+→ `build/windows/x64/runner/Release/`.
+
+Wersja konsolowa (bez bazy, dane testowe w pamięci – odpowiednik `swift run`):
+
+```bash
+dart run bin/konsola.dart
+```
+
+## Co jest czym (Swift → Flutter)
+
+| Swift | Flutter |
+|---|---|
+| `Model/*.swift` | `lib/model/*.dart` |
+| `Baza/Baza.swift` (supabase-swift) | `lib/baza/baza.dart` (supabase_flutter) |
+| `Widoki/StanAplikacji.swift` (`@Observable`) | `lib/widoki/stan_aplikacji.dart` (`ChangeNotifier`) |
+| `Widoki/*View.swift` (SwiftUI) | `lib/widoki/*_view.dart` |
+| MapKit | flutter_map + OpenStreetMap |
+| CoreLocation / CLGeocoder | geolocator / OpenStreetMap Nominatim |
+| `Konsola/*.swift` | `bin/konsola.dart`, `lib/konsola/*.dart` |

@@ -1,0 +1,33 @@
+name: krakow_na_trasie
+description: "Kraków na Trasie – utrudnienia w komunikacji miejskiej na żywo (wersja Flutter)."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # Baza danych i logowanie (zamiast supabase-swift)
+  supabase_flutter: ^2.8.0
+  # Mapa (zamiast MapKit) – OpenStreetMap, działa na Windowsie
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
+  # Lokalizacja urządzenia (zamiast CoreLocation)
+  geolocator: ^13.0.1
+  # Odwrotne geokodowanie – adres z mapy (zamiast CLGeocoder)
+  http: ^1.2.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/obrazy/

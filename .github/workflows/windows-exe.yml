@@ -1,0 +1,85 @@
+# Buduje aplikację na Windows (.exe) przy każdym pushu
+# i publikuje ją jako Release (zip do pobrania) + artefakt.
+name: Windows EXE
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Wersja Fluttera
+        run: flutter --version
+
+      - name: Sprawdź klucze Supabase
+        shell: pwsh
+        run: |
+          if (-not $env:SUPABASE_URL -or -not $env:SUPABASE_KEY) {
+            Write-Host "::warning::Brak sekretów SUPABASE_URL / SUPABASE_KEY – aplikacja nie połączy się z bazą. Dodaj je w Settings → Secrets and variables → Actions."
+          }
+
+      - name: Folder windows/ (generowany, jeśli go nie ma)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path windows)) {
+            flutter create --platforms=windows --project-name krakow_na_trasie --org pl.krakownatrasie .
+            # okno w proporcjach telefonu, tytuł i nazwa pliku exe
+            $main = "windows/runner/main.cpp"
+            $c = Get-Content $main -Raw
+            $c = $c.Replace('Win32Window::Size size(1280, 720);', 'Win32Window::Size size(440, 920);')
+            $c = $c.Replace('L"krakow_na_trasie"', 'L"Kraków na Trasie"')
+            Set-Content -Path $main -Value $c -NoNewline
+            $cmake = "windows/CMakeLists.txt"
+            $m = Get-Content $cmake -Raw
+            $m = $m.Replace('set(BINARY_NAME "krakow_na_trasie")', 'set(BINARY_NAME "KrakowNaTrasie")')
+            Set-Content -Path $cmake -Value $m -NoNewline
+          }
+
+      - name: Zależności
+        run: flutter pub get
+
+      - name: Analiza kodu
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib bin
+
+      - name: Budowanie .exe
+        shell: pwsh
+        run: flutter build windows --release "--dart-define=SUPABASE_URL=$env:SUPABASE_URL" "--dart-define=SUPABASE_KEY=$env:SUPABASE_KEY"
+
+      - name: Pakowanie do zip
+        shell: pwsh
+        run: |
+          $out = "build/windows/x64/runner/Release"
+          Copy-Item README.md "$out/README.md" -ErrorAction SilentlyContinue
+          Compress-Archive -Path "$out/*" -DestinationPath KrakowNaTrasie-Windows.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KrakowNaTrasie-Windows
+          path: build/windows/x64/runner/Release/
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Kraków na Trasie – Windows (build ${{ github.run_number }})
+          body: |
+            Aplikacja na Windows. Pobierz **KrakowNaTrasie-Windows.zip**, rozpakuj całość
+            i uruchom **KrakowNaTrasie.exe** (pliki .dll i folder data muszą zostać obok exe).
+            Commit: ${{ github.sha }}
+          files: KrakowNaTrasie-Windows.zip
+          make_latest: true
