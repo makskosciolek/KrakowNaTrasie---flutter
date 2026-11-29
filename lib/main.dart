@@ -1,0 +1,88 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'baza/sekrety.dart';
+import 'widoki/content_view.dart';
+import 'widoki/kolory.dart';
+import 'widoki/stan_aplikacji.dart';
+import 'widoki/wspolne.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // Połączenie z Supabase (klucze w baza/sekrety.dart, podawane przy budowaniu).
+  if (!Sekrety.ustawione) {
+    debugPrint('UWAGA: brak SUPABASE_URL / SUPABASE_KEY – uruchom z --dart-define-from-file=sekrety.json');
+  }
+  try {
+    await Supabase.initialize(
+      url: Sekrety.ustawione ? Sekrety.supabaseURL : 'https://brak-konfiguracji.supabase.co',
+      anonKey: Sekrety.ustawione ? Sekrety.supabaseKey : 'brak-klucza',
+    );
+  } catch (e) {
+    debugPrint('Nie udało się połączyć z Supabase: $e');
+  }
+
+  runApp(const MyApp());
+}
+
+class MyApp extends StatefulWidget {
+  const MyApp({super.key});
+
+  @override
+  State<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends State<MyApp> {
+  final _stan = StanAplikacji();
+
+  @override
+  void initState() {
+    super.initState();
+    _stan.przywrocSesje(); // zostań zalogowany po restarcie
+  }
+
+  @override
+  void dispose() {
+    _stan.dispose();
+    super.dispose();
+  }
+
+  ThemeData _motyw(Brightness jasnosc) {
+    final marka = Kolory.markaDla(jasnosc); // kolor przycisków, ikon i linków w całej aplikacji
+    final schemat = ColorScheme.fromSeed(seedColor: marka, brightness: jasnosc).copyWith(
+      primary: marka,
+      onPrimary: Colors.white,
+    );
+    return ThemeData(
+      useMaterial3: true,
+      brightness: jasnosc,
+      colorScheme: schemat,
+      scaffoldBackgroundColor: Kolory.tloAplikacjiDla(jasnosc),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StanScope(
+      stan: _stan,
+      child: MaterialApp(
+        title: 'Kraków na Trasie',
+        debugShowCheckedModeBanner: false,
+        theme: _motyw(Brightness.light),
+        darkTheme: _motyw(Brightness.dark),
+        themeMode: ThemeMode.system,
+        scrollBehavior: const ZachowaniePrzewijania(),
+        locale: const Locale('pl', 'PL'),
+        supportedLocales: const [Locale('pl', 'PL')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
+        home: const ContentView(),
+      ),
+    );
+  }
+}
