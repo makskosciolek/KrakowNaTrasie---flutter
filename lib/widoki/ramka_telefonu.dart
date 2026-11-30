@@ -1,6 +1,7 @@
-// Podgląd w przeglądarce: cała aplikacja wyświetlana w ramce telefonu na środku strony.
-// Działa tylko w wersji WWW na szerokim ekranie – na telefonie i w .exe aplikacja
-// zajmuje całe okno jak dotąd.
+// Podgląd w przeglądarce: cała aplikacja wyświetlana w ramce telefonu na środku strony,
+// a na szerokim ekranie obok niej panel z opisem aplikacji (README).
+// Na telefonie aplikacja zajmuje cały ekran, a opis otwiera przycisk „O aplikacji”.
+// W .exe bez zmian – aplikacja zajmuje całe okno.
 
 import 'dart:async';
 
@@ -8,6 +9,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import 'kolory.dart';
+import 'opis_aplikacji.dart';
 import 'stan_aplikacji.dart';
 
 /// Ekran telefonu (punkty logiczne, jak iPhone 15).
@@ -17,16 +19,63 @@ const _ramka = 12.0; // grubość obudowy
 const _paskStanu = 50.0; // godzina, zasięg, bateria
 const _paskDomowy = 20.0; // miejsce na „home indicator”
 
-class RamkaTelefonu extends StatelessWidget {
+class RamkaTelefonu extends StatefulWidget {
   const RamkaTelefonu({super.key, required this.child});
 
   final Widget child;
 
   @override
+  State<RamkaTelefonu> createState() => _RamkaTelefonuState();
+}
+
+/// Od tej szerokości obok telefonu mieści się panel z opisem aplikacji.
+const _szerokoscZPanelem = 1000.0;
+
+class _RamkaTelefonuState extends State<RamkaTelefonu> {
+  bool _pokazOpis = false;
+
+  void _otworzOpis() => setState(() => _pokazOpis = true);
+  void _zamknijOpis() => setState(() => _pokazOpis = false);
+
+  @override
   Widget build(BuildContext context) {
+    final child = widget.child;
+    // .exe / aplikacja natywna → bez zmian
+    if (!kIsWeb) return child;
+
     return LayoutBuilder(builder: (context, ograniczenia) {
-      // telefon / wąskie okno → bez ramki
-      if (!kIsWeb || ograniczenia.maxWidth < 600) return child;
+      final szerokosc = ograniczenia.maxWidth;
+
+      // Telefon / wąskie okno → aplikacja na cały ekran,
+      // opis jako osobna strona pod przyciskiem „O aplikacji” (tylko przed zalogowaniem).
+      if (szerokosc < 600) {
+        final niezalogowany = StanScope.of(context).zalogowany == null;
+        return Stack(
+          children: [
+            child,
+            if (niezalogowany && !_pokazOpis)
+              Positioned(
+                top: 0,
+                right: 0,
+                child: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: PrzyciskOpisu(onPressed: _otworzOpis),
+                  ),
+                ),
+              ),
+            if (_pokazOpis) Positioned.fill(child: StronaOpisu(zamknij: _zamknijOpis)),
+          ],
+        );
+      }
+
+      final zPanelem = szerokosc >= _szerokoscZPanelem;
+      final wysokoscTresci = ograniczenia.maxHeight - 48; // minus padding
+      const proporcje = (_szerokoscEkranu + 2 * _ramka + 8) / (_wysokoscEkranu + 2 * _ramka);
+      final telefon = AspectRatio(
+        aspectRatio: proporcje,
+        child: FittedBox(child: _Telefon(child: child)),
+      );
 
       return DecoratedBox(
         decoration: BoxDecoration(
@@ -37,13 +86,53 @@ class RamkaTelefonu extends StatelessWidget {
             stops: const [0, 0.55, 1],
           ),
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Center(
-            child: FittedBox(
-              child: _Telefon(child: child),
+        child: Stack(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(24),
+              child: zPanelem
+                  // szeroki ekran: opis po lewej, telefon po prawej
+                  ? Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Flexible(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(maxHeight: wysokoscTresci * 0.9),
+                            child: const PanelOpisu(),
+                          ),
+                        ),
+                        const SizedBox(width: 56),
+                        Flexible(child: SizedBox(height: wysokoscTresci, child: telefon)),
+                      ],
+                    )
+                  : Center(child: telefon),
             ),
-          ),
+            // średnia szerokość: panel się nie mieści → przycisk w rogu strony
+            if (!zPanelem && !_pokazOpis)
+              Positioned(
+                top: 16,
+                left: 16,
+                child: PrzyciskOpisu(onPressed: _otworzOpis),
+              ),
+            if (!zPanelem && _pokazOpis)
+              Positioned.fill(
+                child: GestureDetector(
+                  onTap: _zamknijOpis,
+                  child: ColoredBox(
+                    color: const Color(0x99000000),
+                    child: Center(
+                      child: GestureDetector(
+                        onTap: () {}, // klik w panel nie zamyka
+                        child: const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: PanelOpisu(),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       );
     });
