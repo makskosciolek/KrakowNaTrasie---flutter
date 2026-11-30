@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'baza/sekrety.dart';
 import 'widoki/content_view.dart';
 import 'widoki/kolory.dart';
+import 'widoki/ramka_telefonu.dart';
 import 'widoki/stan_aplikacji.dart';
 import 'widoki/wspolne.dart';
 
@@ -81,6 +82,8 @@ class _MyAppState extends State<MyApp> {
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
+        // w przeglądarce: cała aplikacja w ramce telefonu na środku strony
+        builder: (context, child) => RamkaTelefonu(child: child ?? const SizedBox.shrink()),
         home: const ContentView(),
       ),
     );
