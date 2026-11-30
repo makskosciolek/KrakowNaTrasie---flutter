@@ -1,0 +1,86 @@
+# Wersja przeglądarkowa – działa na każdym komputerze bez instalowania
+# (Windows Smart App Control blokuje niepodpisany .exe, przeglądarki nie).
+#
+# GitHub Pages: Settings → Pages → Source: „GitHub Actions”.
+# Na darmowym koncie Pages działa tylko dla repozytorium publicznego.
+# Bez Pages: pobierz KrakowNaTrasie-Web.zip z Releases i przeciągnij folder na https://app.netlify.com/drop
+name: Web (przeglądarka)
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: web
+  cancel-in-progress: true
+
+jobs:
+  build-web:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Folder web/ (generowany, jeśli go nie ma)
+        run: |
+          if [ ! -d web ]; then
+            flutter create --platforms=web --project-name krakow_na_trasie --org pl.krakownatrasie .
+            sed -i 's|<title>krakow_na_trasie</title>|<title>Kraków na Trasie</title>|' web/index.html
+            sed -i 's|content="krakow_na_trasie"|content="Kraków na Trasie"|' web/index.html
+            sed -i 's|"name": "krakow_na_trasie"|"name": "Kraków na Trasie"|; s|"short_name": "krakow_na_trasie"|"short_name": "Kraków na Trasie"|' web/manifest.json
+          fi
+
+      - name: Zależności
+        run: flutter pub get
+
+      - name: Budowanie – GitHub Pages
+        run: |
+          flutter build web --release \
+            --base-href "/${{ github.event.repository.name }}/" \
+            "--dart-define=SUPABASE_URL=$SUPABASE_URL" "--dart-define=SUPABASE_KEY=$SUPABASE_KEY"
+          mv build/web build/web-pages
+
+      - name: Budowanie – zip (dowolny hosting)
+        run: |
+          flutter build web --release --base-href "/" \
+            "--dart-define=SUPABASE_URL=$SUPABASE_URL" "--dart-define=SUPABASE_KEY=$SUPABASE_KEY"
+          (cd build/web && zip -qr ../../KrakowNaTrasie-Web.zip .)
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web-pages
+
+      - name: Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: web-${{ github.run_number }}
+          name: Kraków na Trasie – wersja przeglądarkowa (build ${{ github.run_number }})
+          body: |
+            Wersja do otwierania w przeglądarce (bez instalacji, bez blokady Windows).
+            Adres GitHub Pages (gdy Pages jest włączone): https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+            Bez Pages: rozpakuj KrakowNaTrasie-Web.zip i przeciągnij folder na https://app.netlify.com/drop
+          files: KrakowNaTrasie-Web.zip
+          make_latest: false
+
+  deploy-pages:
+    needs: build-web
+    runs-on: ubuntu-latest
+    continue-on-error: true # gdy Pages nie jest włączone, reszta i tak przechodzi
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

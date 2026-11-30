@@ -13,6 +13,19 @@ Po każdym pushu GitHub Actions buduje wersję na Windows:
 2. Rozpakuj **cały** folder.
 3. Uruchom `KrakowNaTrasie.exe` (pliki `.dll` i folder `data` muszą zostać obok exe).
 
+**Błąd „Zły obraz” / 0xc0e90002:** to Windows *Inteligentna kontrola aplikacji* (Smart App Control),
+która blokuje programy bez płatnego podpisu cyfrowego. Wtedy użyj wersji przeglądarkowej poniżej
+albo wyłącz tę funkcję (Zabezpieczenia Windows → Kontrola aplikacji i przeglądarki).
+
+## Wersja przeglądarkowa (bez instalacji)
+
+Ta sama aplikacja działa w przeglądarce – Windows niczego nie blokuje.
+
+- **GitHub Pages:** *Settings → Pages → Source: GitHub Actions* (na darmowym koncie repo musi być publiczne).
+  Adres: `https://makskosciolek.github.io/KrakowNaTrasie---flutter/`
+- **Bez Pages:** pobierz `KrakowNaTrasie-Web.zip` z Releases (wydania `web-…`), rozpakuj
+  i przeciągnij folder na <https://app.netlify.com/drop> – dostaniesz link do udostępnienia.
+
 Konta testowe (z `sql/03_konta_testowe.sql`):
 
 | Login | Hasło | Rola |

@@ -3,6 +3,7 @@
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
@@ -65,8 +66,9 @@ class Lokalizacja {
         'accept-language': 'pl',
         'zoom': '18',
       });
+      // w przeglądarce nagłówka User-Agent nie wolno ustawiać (przeglądarka wysyła własny)
       final odp = await http.get(uri, headers: {
-        'User-Agent': 'KrakowNaTrasie/1.0 (projekt studencki)',
+        if (!kIsWeb) 'User-Agent': 'KrakowNaTrasie/1.0 (projekt studencki)',
         'Accept-Language': 'pl-PL',
       });
       if (odp.statusCode != 200) return null;
