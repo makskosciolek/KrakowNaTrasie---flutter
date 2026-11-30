@@ -6,7 +6,13 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show FontFeature, PointerDeviceKind;
 
-import 'package:flutter/gestures.dart' show GestureBinding, PointerScaleEvent, PointerSignalEvent;
+import 'package:flutter/gestures.dart'
+    show
+        GestureBinding,
+        PointerPanZoomStartEvent,
+        PointerPanZoomUpdateEvent,
+        PointerScaleEvent,
+        PointerSignalEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -482,28 +488,60 @@ class KontrolkiMapy extends StatelessWidget {
   }
 }
 
-/// Szczypanie na touchpadzie w przeglądarce (Ctrl + przewijanie) → przybliżanie mapy.
-/// Przewijanie dwoma palcami i kółko myszy obsługuje sama mapa.
-class PrzyblizanieGestem extends StatelessWidget {
+/// Szczypanie na touchpadzie (w przeglądarce: Ctrl + przewijanie albo gest touchpada)
+/// → przybliżanie mapy. Przewijanie dwoma palcami i kółko myszy obsługuje sama mapa.
+class PrzyblizanieGestem extends StatefulWidget {
   const PrzyblizanieGestem({super.key, required this.kamera, required this.child});
 
   final MapController kamera;
   final Widget child;
+
+  @override
+  State<PrzyblizanieGestem> createState() => _PrzyblizanieGestemState();
+}
+
+class _PrzyblizanieGestemState extends State<PrzyblizanieGestem> {
+  double? _zoomNaStarcie; // przybliżenie w chwili rozpoczęcia gestu touchpada
+
+  void _ustaw(double zoom) {
+    try {
+      final c = widget.kamera.camera;
+      final nowy = zoom.clamp(minPrzyblizenie, maxPrzyblizenie);
+      if ((nowy - c.zoom).abs() > 0.001) widget.kamera.move(c.center, nowy);
+    } catch (_) {}
+  }
+
+  double get _zoom {
+    try {
+      return widget.kamera.camera.zoom;
+    } catch (_) {
+      return 13;
+    }
+  }
 
   void _sygnal(PointerSignalEvent zdarzenie) {
     if (zdarzenie is! PointerScaleEvent) return;
     // zgłoszenie obsługi = przeglądarka nie powiększa całej strony
     GestureBinding.instance.pointerSignalResolver.register(zdarzenie, (e) {
       final skala = (e as PointerScaleEvent).scale;
-      if (skala <= 0) return;
-      try {
-        final c = kamera.camera;
-        final nowe = (c.zoom + math.log(skala) / math.ln2).clamp(minPrzyblizenie, maxPrzyblizenie);
-        kamera.move(c.center, nowe);
-      } catch (_) {}
+      if (skala > 0) _ustaw(_zoom + math.log(skala) / math.ln2);
     });
   }
 
+  void _start(PointerPanZoomStartEvent _) => _zoomNaStarcie = _zoom;
+
+  void _zmiana(PointerPanZoomUpdateEvent e) {
+    final start = _zoomNaStarcie;
+    if (start == null || e.scale <= 0 || (e.scale - 1).abs() < 0.001) return;
+    _ustaw(start + math.log(e.scale) / math.ln2);
+  }
+
   @override
-  Widget build(BuildContext context) => Listener(onPointerSignal: _sygnal, child: child);
+  Widget build(BuildContext context) => Listener(
+        onPointerSignal: _sygnal,
+        onPointerPanZoomStart: _start,
+        onPointerPanZoomUpdate: _zmiana,
+        onPointerPanZoomEnd: (_) => _zoomNaStarcie = null,
+        child: widget.child,
+      );
 }
