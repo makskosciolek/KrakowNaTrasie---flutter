@@ -253,7 +253,9 @@ class _NoweZgloszenieViewState extends State<NoweZgloszenieView> {
     final punkt = _punkt;
     return Stack(
       children: [
-        FlutterMap(
+        PrzyblizanieGestem(
+          kamera: _kamera,
+          child: FlutterMap(
           mapController: _kamera,
           options: MapOptions(
             initialCenter: NoweZgloszenieView.rynek,
@@ -280,6 +282,7 @@ class _NoweZgloszenieViewState extends State<NoweZgloszenieView> {
             ]),
             const PodpisMapy(),
           ],
+        ),
         ),
         KontrolkiMapy(
           kamera: _kamera,

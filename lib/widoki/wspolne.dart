@@ -3,8 +3,10 @@
 // ContentUnavailableView, Marker na mapie).
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show FontFeature, PointerDeviceKind;
 
+import 'package:flutter/gestures.dart' show GestureBinding, PointerScaleEvent, PointerSignalEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -478,4 +480,30 @@ class KontrolkiMapy extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Szczypanie na touchpadzie w przeglądarce (Ctrl + przewijanie) → przybliżanie mapy.
+/// Przewijanie dwoma palcami i kółko myszy obsługuje sama mapa.
+class PrzyblizanieGestem extends StatelessWidget {
+  const PrzyblizanieGestem({super.key, required this.kamera, required this.child});
+
+  final MapController kamera;
+  final Widget child;
+
+  void _sygnal(PointerSignalEvent zdarzenie) {
+    if (zdarzenie is! PointerScaleEvent) return;
+    // zgłoszenie obsługi = przeglądarka nie powiększa całej strony
+    GestureBinding.instance.pointerSignalResolver.register(zdarzenie, (e) {
+      final skala = (e as PointerScaleEvent).scale;
+      if (skala <= 0) return;
+      try {
+        final c = kamera.camera;
+        final nowe = (c.zoom + math.log(skala) / math.ln2).clamp(minPrzyblizenie, maxPrzyblizenie);
+        kamera.move(c.center, nowe);
+      } catch (_) {}
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(onPointerSignal: _sygnal, child: child);
 }

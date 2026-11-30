@@ -98,7 +98,9 @@ class _MapaViewState extends State<MapaView> {
       ),
       body: Stack(
         children: [
-          FlutterMap(
+          PrzyblizanieGestem(
+            kamera: _kamera,
+            child: FlutterMap(
             mapController: _kamera,
             options: MapOptions(
               initialCenter: rynekGlowny, // Rynek Główny
@@ -125,6 +127,7 @@ class _MapaViewState extends State<MapaView> {
               ]),
               const PodpisMapy(),
             ],
+          ),
           ),
           KontrolkiMapy(
             kamera: _kamera,
