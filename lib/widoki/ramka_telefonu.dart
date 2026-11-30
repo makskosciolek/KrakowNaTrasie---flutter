@@ -91,7 +91,10 @@ class _Telefon extends StatelessWidget {
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(50),
-                child: SizedBox(
+                // Material: domyślny styl tekstu (bez żółtego podkreślenia nad Navigatorem)
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: SizedBox(
                   width: _szerokoscEkranu,
                   height: _wysokoscEkranu,
                   child: Column(
@@ -132,6 +135,7 @@ class _Telefon extends StatelessWidget {
                         ),
                       ),
                     ],
+                  ),
                   ),
                 ),
               ),
@@ -216,16 +220,104 @@ class _PasekStanuState extends State<_PasekStanu> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.signal_cellular_alt, size: 17, color: kolor),
-                const SizedBox(width: 4),
-                Icon(Icons.wifi, size: 17, color: kolor),
-                const SizedBox(width: 4),
-                RotatedBox(quarterTurns: 1, child: Icon(Icons.battery_full, size: 22, color: kolor)),
+                _Zasieg(kolor: kolor),
+                const SizedBox(width: 5),
+                CustomPaint(size: const Size(16, 12), painter: _WifiPainter(kolor)),
+                const SizedBox(width: 5),
+                _Bateria(kolor: kolor),
               ],
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Zasięg – cztery słupki rosnącej wysokości.
+class _Zasieg extends StatelessWidget {
+  const _Zasieg({required this.kolor});
+
+  final Color kolor;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 12,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          for (final (i, h) in const [4.0, 6.5, 9.0, 11.5].indexed) ...[
+            if (i > 0) const SizedBox(width: 1.5),
+            Container(
+              width: 3,
+              height: h,
+              decoration: BoxDecoration(color: kolor, borderRadius: BorderRadius.circular(1)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Wi-Fi – trzy łuki i kropka.
+class _WifiPainter extends CustomPainter {
+  _WifiPainter(this.kolor);
+
+  final Color kolor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final srodek = Offset(size.width / 2, size.height);
+    final pedzel = Paint()
+      ..color = kolor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.9
+      ..strokeCap = StrokeCap.round;
+    for (final r in [size.height * 0.92, size.height * 0.6]) {
+      canvas.drawArc(Rect.fromCircle(center: srodek, radius: r), -2.36, 1.57, false, pedzel);
+    }
+    canvas.drawCircle(srodek.translate(0, -1.6), 1.9, Paint()..color = kolor);
+  }
+
+  @override
+  bool shouldRepaint(covariant _WifiPainter old) => old.kolor != kolor;
+}
+
+/// Bateria – obudowa z wypełnieniem i „nóżką”.
+class _Bateria extends StatelessWidget {
+  const _Bateria({required this.kolor});
+
+  final Color kolor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 24,
+          height: 12,
+          padding: const EdgeInsets.all(1.5),
+          decoration: BoxDecoration(
+            border: Border.all(color: kolor.withValues(alpha: 0.45), width: 1),
+            borderRadius: BorderRadius.circular(3.5),
+          ),
+          child: Container(
+            decoration: BoxDecoration(color: kolor, borderRadius: BorderRadius.circular(2)),
+          ),
+        ),
+        const SizedBox(width: 1),
+        Container(
+          width: 1.5,
+          height: 4,
+          decoration: BoxDecoration(
+            color: kolor.withValues(alpha: 0.45),
+            borderRadius: const BorderRadius.horizontal(right: Radius.circular(1)),
+          ),
+        ),
+      ],
     );
   }
 }

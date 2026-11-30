@@ -178,27 +178,30 @@ class WierszEtykiety extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final maWartosc = wartosc != null || wartoscWidget != null;
+    final styl = TextStyle(fontSize: 17, color: Kolory.drugorzedny(context));
     return Row(
       children: [
         if (ikona != null) ...[
           SizedBox(width: 26, child: Icon(ikona, size: 20, color: kolorIkony ?? Kolory.marka(context))),
           const SizedBox(width: 12),
         ],
-        Expanded(child: Text(tytul, style: const TextStyle(fontSize: 17))),
-        const SizedBox(width: 8),
-        if (wartoscWidget != null)
-          DefaultTextStyle.merge(
-            style: TextStyle(fontSize: 17, color: Kolory.drugorzedny(context)),
-            child: wartoscWidget!,
-          )
-        else if (wartosc != null)
-          Flexible(
-            child: Text(
-              wartosc!,
-              textAlign: TextAlign.right,
-              style: TextStyle(fontSize: 17, color: Kolory.drugorzedny(context)),
-            ),
+        // etykieta po lewej, wartość dosunięta do prawej krawędzi
+        if (maWartosc)
+          Text(tytul, style: const TextStyle(fontSize: 17))
+        else
+          Expanded(child: Text(tytul, style: const TextStyle(fontSize: 17))),
+        if (maWartosc) ...[
+          const SizedBox(width: 12),
+          Expanded(
+            child: wartoscWidget != null
+                ? Align(
+                    alignment: Alignment.centerRight,
+                    child: DefaultTextStyle.merge(style: styl, child: wartoscWidget!),
+                  )
+                : Text(wartosc!, textAlign: TextAlign.right, style: styl),
           ),
+        ],
       ],
     );
   }
