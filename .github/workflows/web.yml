@@ -50,12 +50,20 @@ jobs:
           flutter build web --release \
             --base-href "/${{ github.event.repository.name }}/" \
             "--dart-define=SUPABASE_URL=$SUPABASE_URL" "--dart-define=SUPABASE_KEY=$SUPABASE_KEY"
+          # Bez starej wersji z pamięci przeglądarki (Safari): każdy build ma nowe adresy plików JS
+          V="${GITHUB_SHA::8}"
+          sed -i "s|\"main.dart.js\"|\"main.dart.js?v=$V\"|g" build/web/flutter_bootstrap.js
+          sed -i "s|src=\"flutter_bootstrap.js\"|src=\"flutter_bootstrap.js?v=$V\"|" build/web/index.html
           mv build/web build/web-pages
 
       - name: Budowanie – zip (dowolny hosting)
         run: |
           flutter build web --release --base-href "/" \
             "--dart-define=SUPABASE_URL=$SUPABASE_URL" "--dart-define=SUPABASE_KEY=$SUPABASE_KEY"
+          # Bez starej wersji z pamięci przeglądarki (Safari): każdy build ma nowe adresy plików JS
+          V="${GITHUB_SHA::8}"
+          sed -i "s|\"main.dart.js\"|\"main.dart.js?v=$V\"|g" build/web/flutter_bootstrap.js
+          sed -i "s|src=\"flutter_bootstrap.js\"|src=\"flutter_bootstrap.js?v=$V\"|" build/web/index.html
           (cd build/web && zip -qr ../../KrakowNaTrasie-Web.zip .)
 
       - uses: actions/upload-pages-artifact@v3
