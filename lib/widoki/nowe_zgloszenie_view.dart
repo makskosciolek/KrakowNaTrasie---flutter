@@ -258,6 +258,8 @@ class _NoweZgloszenieViewState extends State<NoweZgloszenieView> {
           options: MapOptions(
             initialCenter: NoweZgloszenieView.rynek,
             initialZoom: 14.3,
+              minZoom: minPrzyblizenie,
+              maxZoom: maxPrzyblizenie,
             // punkt na ekranie -> współrzędne geograficzne
             onTap: (_, wsp) => _wybierz(wsp),
             onPositionChanged: (kamera, _) {
@@ -280,6 +282,7 @@ class _NoweZgloszenieViewState extends State<NoweZgloszenieView> {
           ],
         ),
         KontrolkiMapy(
+          kamera: _kamera,
           obrot: _obrot,
           naPolnoc: () => _kamera.rotate(0),
           mojaLokalizacja: _pokazMnie,

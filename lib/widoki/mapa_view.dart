@@ -103,6 +103,8 @@ class _MapaViewState extends State<MapaView> {
             options: MapOptions(
               initialCenter: rynekGlowny, // Rynek Główny
               initialZoom: 13,
+              minZoom: minPrzyblizenie,
+              maxZoom: maxPrzyblizenie,
               onPositionChanged: (kamera, _) {
                 if (kamera.rotation != _obrot) setState(() => _obrot = kamera.rotation);
               },
@@ -125,6 +127,7 @@ class _MapaViewState extends State<MapaView> {
             ],
           ),
           KontrolkiMapy(
+            kamera: _kamera,
             obrot: _obrot,
             naPolnoc: () => _kamera.rotate(0),
             mojaLokalizacja: _pokazMnie,

@@ -405,17 +405,31 @@ Marker znacznikUzytkownika(LatLng punkt) => Marker(
     );
 
 /// `.mapControls { MapUserLocationButton(); MapCompass() }`
+/// Granice przybliżenia map (OpenStreetMap ma kafelki do poziomu 19).
+const minPrzyblizenie = 10.0;
+const maxPrzyblizenie = 19.0;
+
 class KontrolkiMapy extends StatelessWidget {
   const KontrolkiMapy({
     super.key,
+    required this.kamera,
     required this.mojaLokalizacja,
     required this.obrot,
     required this.naPolnoc,
   });
 
+  /// Kamera mapy – do przycisków przybliżania i oddalania.
+  final MapController kamera;
   final VoidCallback mojaLokalizacja;
   final double obrot;
   final VoidCallback naPolnoc;
+
+  void _powieksz(double o) {
+    try {
+      final c = kamera.camera;
+      kamera.move(c.center, (c.zoom + o).clamp(minPrzyblizenie, maxPrzyblizenie));
+    } catch (_) {}
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -442,6 +456,12 @@ class KontrolkiMapy extends StatelessWidget {
           children: [
             przycisk(Icon(Icons.near_me, size: 20, color: Kolory.marka(context)), mojaLokalizacja,
                 'Moja lokalizacja'),
+            const SizedBox(height: 8),
+            przycisk(Icon(Icons.add, size: 22, color: Kolory.marka(context)), () => _powieksz(1),
+                'Przybliż'),
+            const SizedBox(height: 4),
+            przycisk(Icon(Icons.remove, size: 22, color: Kolory.marka(context)), () => _powieksz(-1),
+                'Oddal'),
             if (obrot != 0) ...[
               const SizedBox(height: 8),
               przycisk(
