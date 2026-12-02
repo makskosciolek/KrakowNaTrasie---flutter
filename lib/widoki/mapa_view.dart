@@ -298,7 +298,7 @@ class _MapaViewState extends State<MapaView> {
                         )
                       : KartaPrzystanku(
                           key: ValueKey(wybranyPrzystanek!.id),
-                          slupek: wybranyPrzystanek!,
+                          slupek: wybranyPrzystanek,
                           zamknij: () => setState(() => _wybranyPrzystanekId = null),
                         ),
                 ),
@@ -343,7 +343,7 @@ class _MapaViewState extends State<MapaView> {
           strokeWidth: 3,
           strokeCap: StrokeCap.butt,
           strokeJoin: StrokeJoin.round,
-          pattern: const StrokePattern.dashed(segments: [5, 6]),
+          pattern: StrokePattern.dashed(segments: const [5, 6]),
         ),
         Polyline(
           points: podzial.pozostala,
