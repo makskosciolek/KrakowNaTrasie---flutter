@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../baza/baza.dart';
 import '../model/enumy.dart';
+import '../model/rozklad_jazdy.dart';
 import '../model/uzytkownicy.dart';
 import '../model/zgloszenie.dart';
 import 'konto_view.dart';
 import 'kolory.dart';
 import 'nowe_zgloszenie_view.dart';
+import 'rozklad_view.dart';
 import 'stan_aplikacji.dart';
 import 'tablica_alertow_view.dart';
 import 'wspolne.dart';
@@ -69,6 +71,8 @@ class _ZalogowanyViewState extends State<ZalogowanyView> {
             _naglowek(context, uzytkownik),
             const SizedBox(height: 20),
             _podsumowanie(context),
+            const SizedBox(height: 20),
+            _poleRozkladu(context),
             const SizedBox(height: 20),
             const Text('Na skróty', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
             const SizedBox(height: 20),
@@ -280,6 +284,69 @@ class _ZalogowanyViewState extends State<ZalogowanyView> {
                     Expanded(child: kafelTypu(typy[3])),
                   ],
                 ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // MARK: - Rozkład jazdy
+
+  /// Pole „Rozkład jazdy” (dane ZTP) – na razie tutaj zamiast zakładki w dolnym pasku.
+  Widget _poleRozkladu(BuildContext context) {
+    Widget ikonaPojazdu(IconData ikona, Color kolor) => Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: kolor,
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: Kolory.tloKarty(context), width: 2),
+          ),
+          child: Icon(ikona, color: Colors.white, size: 22),
+        );
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Kolory.tloKarty(context),
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 10, offset: const Offset(0, 4)),
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => przejdz(context, (_) => const RozkladView()),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 80,
+                  height: 44,
+                  child: Stack(children: [
+                    ikonaPojazdu(RodzajPojazdu.tramwaj.ikona, KoloryZTP.tramwaj(context)),
+                    Positioned(left: 36, child: ikonaPojazdu(RodzajPojazdu.autobus.ikona, KoloryZTP.autobus(context))),
+                  ]),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Rozkład jazdy', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 2),
+                      Text('Tramwaje i autobusy ZTP – odjazdy, trasy na mapie',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13, color: Kolory.drugorzedny(context))),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right, size: 20, color: Kolory.drugorzedny(context).withValues(alpha: 0.6)),
               ],
             ),
           ),

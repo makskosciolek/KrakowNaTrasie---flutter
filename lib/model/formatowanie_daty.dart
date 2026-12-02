@@ -84,3 +84,24 @@ String wzglednie(DateTime d, [DateTime? teraz]) {
   }
   return przyszlosc ? 'za $opis' : '$opis temu';
 }
+
+const _dniTygodniaSkrot = ['pon.', 'wt.', 'śr.', 'czw.', 'pt.', 'sob.', 'niedz.'];
+const _dniTygodnia = ['poniedziałek', 'wtorek', 'środa', 'czwartek', 'piątek', 'sobota', 'niedziela'];
+
+/// `weekday(.abbreviated)` – np. „wt.”.
+String dzienTygodniaSkrot(DateTime d) => _dniTygodniaSkrot[d.weekday - 1];
+
+/// `weekday(.wide)` – np. „wtorek”.
+String dzienTygodnia(DateTime d) => _dniTygodnia[d.weekday - 1];
+
+/// `day().month(.abbreviated)` – np. „2 gru”.
+String dzienIMiesiacSkrot(DateTime d) => '${d.day} ${_miesiaceSkrot[d.month - 1]}';
+
+/// `weekday(.wide).day().month(.wide)` – np. „wtorek, 2 grudnia”.
+String dzienTygodniaIData(DateTime d) => '${dzienTygodnia(d)}, ${d.day} ${_miesiaceDopelniacz[d.month - 1]}';
+
+/// `weekday(.abbreviated).day().month(.abbreviated).hour().minute()` – np. „wt., 2 gru, 14:05”.
+String krotkaDataIGodzina(DateTime d) => '${dzienTygodniaSkrot(d)}, ${dzienIMiesiacSkrot(d)}, ${godzina(d)}';
+
+/// `formatted(date: .numeric/abbreviated)` dla wyboru daty – np. „2 gru 2026”.
+String dataSkrocona(DateTime d) => '${d.day} ${_miesiaceSkrot[d.month - 1]} ${d.year}';

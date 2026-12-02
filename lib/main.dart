@@ -1,8 +1,11 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'baza/sekrety.dart';
+import 'baza/ztp.dart';
+import 'model/rozklad_jazdy.dart';
 import 'widoki/content_view.dart';
 import 'widoki/kolory.dart';
 import 'widoki/ramka_telefonu.dart';
@@ -42,6 +45,18 @@ class _MyAppState extends State<MyApp> {
   void initState() {
     super.initState();
     _stan.przywrocSesje(); // zostań zalogowany po restarcie
+    // rozkład ZTP pobiera się od razu w tle – po wejściu w „Rozkład jazdy” jest już gotowy.
+    // (W przeglądarce dopiero po wejściu w rozkład lub mapę – parsowanie autobusów
+    // trwa tam dłużej i spowolniłoby ekran startowy.)
+    if (!kIsWeb) {
+      () async {
+        for (final rodzaj in RodzajPojazdu.values) {
+          try {
+            await BazaZTP.rozklad(rodzaj);
+          } catch (_) {}
+        }
+      }();
+    }
   }
 
   @override

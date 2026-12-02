@@ -12,7 +12,7 @@ Ty widzisz to od razu i wiesz, czy czekać, czy iść na piechotę.
 
 | Rola | Opis |
 |---|---|
-| 🚶 **Pasażer** | Wchodzisz bez konta („Przeglądaj bez logowania”) i po prostu patrzysz, co się dzieje. |
+| 🚶 **Pasażer** | Wchodzisz bez konta („Przeglądaj bez logowania”) i masz menu z rozkładem jazdy, mapą pojazdów na żywo i tablicą alertów. |
 | 📣 **Zgłaszający** | Zakładasz konto i możesz dodawać zgłoszenia, głosować i komentować. |
 | 🚌 **Kierowca** | Zweryfikowane konto kierowcy. Oni wiedzą najlepiej, co jest na trasie, więc ich głos liczy się **za trzech**. |
 | 🏅 **Ekspert** | Jak zdobędziesz wszystkie osiągnięcia, dostajesz ten status, a twój głos liczy się **podwójnie**. |
@@ -31,6 +31,19 @@ Ty widzisz to od razu i wiesz, czy czekać, czy iść na piechotę.
   W „Moim koncie” widzisz pasek postępu i nagrody. Zbierzesz wszystko, to zostajesz Ekspertem.
 - 🔔 **Dostawać powiadomienia i alerty** – ważne komunikaty i nowe utrudnienia wpadają do powiadomień
   i na tablicę alertów, więc nic cię nie ominie.
+- 🚋 **Rozkład jazdy (dane ZTP Kraków)** – pole „Rozkład jazdy” na ekranie Start: wybierasz tramwaj albo
+  autobus, numer linii i przystanek. Widzisz trasę na mapie (wybrany przystanek jest podświetlony), możesz
+  zmienić kierunek jednym przyciskiem, a pod spodem masz najbliższe odjazdy („za 5 min”) i cały rozkład na dziś.
+  Możesz też wybrać dowolny dzień i godzinę albo otworzyć pełną tabliczkę przystankową (dni robocze, soboty,
+  niedziele). Dane to oficjalny rozkład GTFS z gtfs.ztp.krakow.pl, odświeżany raz na dobę.
+- 🚌 **Pojazdy na żywo** – na mapie widać wszystkie tramwaje i autobusy ZTP, odświeżane co 10 sekund.
+  Z daleka to kropki, po przybliżeniu numer linii. Opóźnione mają inny kolor i ikonę zegara (bursztyn 3–9 min,
+  czerwień 10+ min) oraz „+X”. Pojazdy bez GPS też są – pozycja liczona z rozkładu i opóźnienia (przerywana
+  ramka). Pozycje są przyciągane do trasy, więc pojazdy nie uciekają na boki. Stuknij pojazd, żeby zobaczyć
+  jego trasę i opóźnienie – odcinek już przejechany jest wyblakły w białe paski, pozostały w pełnym kolorze.
+  Na górze mapy wybierasz: Wszystko / Pojazdy / Utrudnienia. Po przybliżeniu widać przystanki – stuknięcie
+  pokazuje najbliższe odjazdy wszystkich linii. Jak zgodzisz się na lokalizację, mapa sama przybliża się
+  na Twoją okolicę.
 - 🏠 **Ekran główny** – po zalogowaniu od razu widzisz najważniejsze rzeczy: ile jest teraz utrudnień
   i szybkie skróty do najczęściej używanych funkcji.
 
@@ -76,6 +89,20 @@ Konta testowe (z `sql/03_konta_testowe.sql`):
 
 Pasażer = gość bez konta („Przeglądaj bez logowania”).
 
+### Dane ZTP (rozkład i pojazdy na żywo)
+
+Źródło: otwarte dane ZTP Kraków (<https://gtfs.ztp.krakow.pl>, licencja CC BY 4.0).
+
+- **Wersja .exe** pobiera wszystko bezpośrednio z serwera ZTP (paczki rozkładu trzyma na dysku przez dobę).
+- **Wersja WWW**: serwer ZTP nie pozwala przeglądarkom pobierać plików (brak nagłówków CORS), więc:
+  - **rozkład** (`GTFS_KRK_T.zip`, `GTFS_KRK_A.zip`) GitHub Actions kopiuje na stronę przy każdym budowaniu
+    i codziennie w nocy (folder `ztp/` obok aplikacji),
+  - **pojazdy na żywo** idą przez funkcję **`ztp`** w Supabase – kod jest w
+    [`supabase/functions/ztp/index.ts`](supabase/functions/ztp/index.ts). Wdrożenie w panelu Supabase:
+    *Edge Functions → Deploy a new function → Via Editor*, nazwa **`ztp`**, wklej plik, *Deploy*,
+    a w ustawieniach funkcji wyłącz *Verify JWT* (dane ZTP są publiczne). Bez tej funkcji rozkład działa,
+    a mapa pokazuje komunikat zamiast pojazdów.
+
 ### Klucze Supabase
 
 Klucze nie są w repozytorium (jak `Sekrety.swift` w wersji iOS).
@@ -112,3 +139,6 @@ dart run bin/konsola.dart
 | MapKit | flutter_map + OpenStreetMap |
 | CoreLocation / CLGeocoder | geolocator / OpenStreetMap Nominatim |
 | `Konsola/*.swift` | `bin/konsola.dart`, `lib/konsola/*.dart` |
+| `Model/RozkladJazdy.swift`, `Model/Mapa.swift` | `lib/model/rozklad_jazdy.dart`, `lib/model/mapa.dart` |
+| `Baza/ZTP.swift`, `Baza/ZTPNaZywo.swift` | `lib/baza/ztp.dart`, `lib/baza/ztp_na_zywo.dart` |
+| `Widoki/RozkladView.swift`, `PojazdyNaZywo.swift`, `GoscView.swift` | `lib/widoki/rozklad_view.dart`, `pojazdy_na_zywo.dart`, `gosc_view.dart` |

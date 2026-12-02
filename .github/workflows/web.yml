@@ -9,6 +9,9 @@ name: Web (przeglądarka)
 on:
   push:
   workflow_dispatch:
+  # codziennie świeży rozkład ZTP na stronie (serwer ZTP nie pozwala przeglądarce pobierać go bezpośrednio)
+  schedule:
+    - cron: '17 2 * * *'
 
 permissions:
   contents: write
@@ -42,6 +45,9 @@ jobs:
             sed -i 's|"name": "krakow_na_trasie"|"name": "Kraków na Trasie"|; s|"short_name": "krakow_na_trasie"|"short_name": "Kraków na Trasie"|' web/manifest.json
           fi
 
+      - name: Ikona aplikacji
+        run: cp -r ikony/web/. web/
+
       - name: Zależności
         run: flutter pub get
 
@@ -56,6 +62,15 @@ jobs:
           sed -i "s|src=\"flutter_bootstrap.js\"|src=\"flutter_bootstrap.js?v=$V\"|" build/web/index.html
           mv build/web build/web-pages
 
+      - name: Paczki rozkładu ZTP (GTFS) na stronę
+        run: |
+          # Przeglądarka nie może pobrać ich z gtfs.ztp.krakow.pl (brak CORS), więc leżą obok aplikacji.
+          mkdir -p build/web-pages/ztp
+          for f in GTFS_KRK_T.zip GTFS_KRK_A.zip; do
+            curl -fsSL --retry 3 -o "build/web-pages/ztp/$f" "https://gtfs.ztp.krakow.pl/$f"
+          done
+          ls -la build/web-pages/ztp
+
       - name: Budowanie – zip (dowolny hosting)
         run: |
           flutter build web --release --base-href "/" \
@@ -64,6 +79,7 @@ jobs:
           V="${GITHUB_SHA::8}"
           sed -i "s|\"main.dart.js\"|\"main.dart.js?v=$V\"|g" build/web/flutter_bootstrap.js
           sed -i "s|src=\"flutter_bootstrap.js\"|src=\"flutter_bootstrap.js?v=$V\"|" build/web/index.html
+          mkdir -p build/web/ztp && cp build/web-pages/ztp/*.zip build/web/ztp/
           (cd build/web && zip -qr ../../KrakowNaTrasie-Web.zip .)
 
       - uses: actions/upload-pages-artifact@v3
@@ -71,6 +87,7 @@ jobs:
           path: build/web-pages
 
       - name: Release
+        if: github.event_name != 'schedule'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: web-${{ github.run_number }}

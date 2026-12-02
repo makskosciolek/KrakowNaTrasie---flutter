@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -5,13 +6,31 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
 import '../baza/baza.dart';
+import '../model/mapa.dart';
+import '../model/rozklad_jazdy.dart';
 import '../model/zgloszenie.dart';
 import 'kolory.dart';
 import 'lokalizacja.dart';
+import 'pojazdy_na_zywo.dart';
 import 'szczegoly_zgloszenia_view.dart';
 import 'wspolne.dart';
 
-/// Mapa Krakowa z aktywnymi zgłoszeniami. Stuknięcie w pinezkę = szczegóły zgłoszenia.
+/// Co pokazać na mapie (przełącznik u góry).
+enum WarstwaMapy {
+  wszystko('Wszystko'),
+  pojazdy('Pojazdy'),
+  utrudnienia('Utrudnienia');
+
+  const WarstwaMapy(this.rawValue);
+  final String rawValue;
+
+  bool get pokazPojazdy => this != WarstwaMapy.utrudnienia;
+  bool get pokazUtrudnienia => this != WarstwaMapy.pojazdy;
+}
+
+/// Mapa Krakowa: aktywne zgłoszenia + pojazdy ZTP na żywo (tramwaje i autobusy) + przystanki.
+/// Stuknięcie w pinezkę = szczegóły zgłoszenia, w pojazd = karta z linią i opóźnieniem,
+/// w przystanek = najbliższe odjazdy. Po zgodzie na lokalizację mapa przybliża się na okolicę.
 class MapaView extends StatefulWidget {
   const MapaView({super.key});
 
@@ -23,26 +42,107 @@ class _MapaViewState extends State<MapaView> {
   List<Zgloszenie> _zgloszenia = [];
   String? _blad;
   String? _wybraneId; // id zaznaczonej pinezki
+  final _lokalizacja = SledzenieLokalizacji();
+  bool _wysrodkowano = false; // przybliżenie na użytkownika tylko raz na wejście
   final _kamera = MapController();
   double _obrot = 0;
-  LatLng? _mojaPozycja;
+
+  // Pojazdy na żywo
+  final _naZywo = PojazdyNaZywo();
+  WarstwaMapy _warstwa = WarstwaMapy.wszystko;
+  String? _wybranyPojazdId;
+  String? _wybranyPrzystanekId;
+  LatLngBounds? _widoczny;
+  Timer? _opoznienieWidoku;
+
+  double get _rozpietosc {
+    final w = _widoczny;
+    return w == null ? 0.08 : (w.north - w.south).abs();
+  }
+
+  /// Numery linii pokazujemy dopiero po przybliżeniu (inaczej mapa to jedna plama).
+  bool get _zblizona => _rozpietosc < 0.045;
 
   List<Zgloszenie> get _aktywne => _zgloszenia.where((z) => z.jestAktywne).toList();
+
+  Pojazd? get _wybranyPojazd {
+    if (!_warstwa.pokazPojazdy) return null;
+    for (final p in _naZywo.pojazdy) {
+      if (p.id == _wybranyPojazdId) return p;
+    }
+    return null;
+  }
+
+  PrzystanekNaMapie? get _wybranyPrzystanek {
+    if (!_warstwa.pokazPojazdy) return null;
+    for (final s in _naZywo.przystanki) {
+      if (s.id == _wybranyPrzystanekId) return s;
+    }
+    return null;
+  }
+
+  /// Przystanki dopiero przy dużym zbliżeniu i tylko w widocznym obszarze (jest ich ~3 tys.).
+  List<PrzystanekNaMapie> get _widocznePrzystanki {
+    final r = _widoczny;
+    if (!_warstwa.pokazPojazdy || r == null || _rozpietosc >= 0.022) return const [];
+    final srodek = r.center;
+    final ds = (r.north - r.south).abs() * 0.6, dd = (r.east - r.west).abs() * 0.6;
+    return _naZywo.przystanki.where((s) {
+      final pol = s.przystanek.polozenie;
+      return (s.rodzaj == RodzajPojazdu.tramwaj ? _naZywo.tramwaje : _naZywo.autobusy) &&
+          (pol.szerokosc - srodek.latitude).abs() < ds &&
+          (pol.dlugosc - srodek.longitude).abs() < dd;
+    }).toList();
+  }
+
+  /// Przy zbliżeniu rysujemy tylko pojazdy w widocznym obszarze (z zapasem) – mapa działa płynniej.
+  List<Pojazd> get _widocznePojazdy {
+    if (!_warstwa.pokazPojazdy) return const [];
+    final r = _widoczny;
+    if (!_zblizona || r == null) return _naZywo.pojazdy;
+    final srodek = r.center;
+    final ds = (r.north - r.south).abs() * 0.75, dd = (r.east - r.west).abs() * 0.75;
+    return _naZywo.pojazdy
+        .where((p) => (p.szerokosc - srodek.latitude).abs() < ds && (p.dlugosc - srodek.longitude).abs() < dd)
+        .toList();
+  }
 
   @override
   void initState() {
     super.initState();
-    Lokalizacja.zapytajOZgode().then((_) async {
-      final p = await Lokalizacja.ciche();
-      if (mounted && p != null) setState(() => _mojaPozycja = p);
-    });
+    _naZywo.addListener(_odswiezWidok);
+    _lokalizacja.addListener(_przyblizNaUzytkownika);
+    _lokalizacja.start(); // pierwszy raz: pytanie o zgodę
     _pobierz();
+    _naZywo.start(); // co 10 s nowe pozycje; zatrzymuje się po wyjściu z mapy
   }
 
   @override
   void dispose() {
+    _opoznienieWidoku?.cancel();
+    _naZywo.removeListener(_odswiezWidok);
+    _naZywo.dispose();
+    _lokalizacja.removeListener(_przyblizNaUzytkownika);
+    _lokalizacja.dispose();
     _kamera.dispose();
     super.dispose();
+  }
+
+  void _odswiezWidok() {
+    if (mounted) setState(() {});
+  }
+
+  /// Pierwsza pozycja po wejściu na mapę → przybliżenie na okolicę (ok. 1,5 km).
+  /// Później już nie przesuwamy – użytkownik może swobodnie oglądać mapę.
+  void _przyblizNaUzytkownika() {
+    if (!mounted) return;
+    setState(() {}); // kropka „tu jesteś”
+    final c = _lokalizacja.polozenie;
+    if (_wysrodkowano || c == null) return;
+    _wysrodkowano = true;
+    try {
+      _kamera.move(c, 15.5);
+    } catch (_) {}
   }
 
   Future<void> _pobierz() async {
@@ -81,53 +181,99 @@ class _MapaViewState extends State<MapaView> {
     if (mounted) setState(() => _wybraneId = null);
   }
 
+  void _zmianaWidoku(MapCamera kamera) {
+    if (kamera.rotation != _obrot) setState(() => _obrot = kamera.rotation);
+    // odpowiednik onMapCameraChange(frequency: .onEnd)
+    _opoznienieWidoku?.cancel();
+    _opoznienieWidoku = Timer(const Duration(milliseconds: 200), () {
+      if (mounted) setState(() => _widoczny = kamera.visibleBounds);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    final wybranyPojazd = _wybranyPojazd;
+    final wybranyPrzystanek = _wybranyPrzystanek;
+    final mojaPozycja = _lokalizacja.polozenie;
+
     return Scaffold(
       backgroundColor: Kolory.tloAplikacji(context),
       appBar: pasekTytulu(
         context,
-        tytul: 'Mapa utrudnień',
-        akcje: [
-          IconButton(
-            tooltip: 'Odśwież',
-            icon: Icon(Icons.refresh, color: Kolory.marka(context)),
-            onPressed: _pobierz,
+        akcje: [_menuWarstw(context)],
+      ).copyWithTitle(
+        // u góry: co pokazać na mapie
+        SizedBox(
+          width: 270,
+          child: SegmentedButton<WarstwaMapy>(
+            showSelectedIcon: false,
+            style: const ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12)),
+            ),
+            segments: [
+              for (final w in WarstwaMapy.values) ButtonSegment(value: w, label: Text(w.rawValue)),
+            ],
+            selected: {_warstwa},
+            onSelectionChanged: (s) => setState(() => _warstwa = s.first),
           ),
-        ],
+        ),
       ),
       body: Stack(
         children: [
           PrzyblizanieGestem(
             kamera: _kamera,
             child: FlutterMap(
-            mapController: _kamera,
-            options: MapOptions(
-              initialCenter: rynekGlowny, // Rynek Główny
-              initialZoom: 13,
-              minZoom: minPrzyblizenie,
-              maxZoom: maxPrzyblizenie,
-              onPositionChanged: (kamera, _) {
-                if (kamera.rotation != _obrot) setState(() => _obrot = kamera.rotation);
-              },
+              mapController: _kamera,
+              options: MapOptions(
+                initialCenter: rynekGlowny, // Rynek Główny
+                initialZoom: 13,
+                minZoom: minPrzyblizenie,
+                maxZoom: maxPrzyblizenie,
+                onPositionChanged: (kamera, _) => _zmianaWidoku(kamera),
+                onMapReady: () {
+                  try {
+                    setState(() => _widoczny = _kamera.camera.visibleBounds);
+                  } catch (_) {}
+                },
+              ),
+              children: [
+                podkladMapy(),
+                // trasa wybranego pojazdu: przejechana – wyblakła w białe paski, pozostała – pełny kolor
+                if (wybranyPojazd != null) _trasaPojazdu(context, wybranyPojazd),
+                MarkerLayer(markers: [
+                  if (mojaPozycja != null) znacznikUzytkownika(mojaPozycja),
+                  for (final s in _widocznePrzystanki)
+                    Marker(
+                      point: LatLng(s.przystanek.polozenie.szerokosc, s.przystanek.polozenie.dlugosc),
+                      width: 24,
+                      height: 24,
+                      child: GestureDetector(
+                        onTap: () => setState(() {
+                          _wybranyPojazdId = null;
+                          _wybranyPrzystanekId = s.id == _wybranyPrzystanekId ? null : s.id;
+                        }),
+                        child: Tooltip(
+                          message: s.przystanek.nazwa,
+                          child: ZnacznikPrzystanku(rodzaj: s.rodzaj, zaznaczony: s.id == _wybranyPrzystanekId),
+                        ),
+                      ),
+                    ),
+                  if (_warstwa.pokazUtrudnienia)
+                    for (final z in _aktywne)
+                      znacznik(
+                        punkt: LatLng(z.szerokosc, z.dlugosc),
+                        ikona: z.typ.ikona,
+                        kolor: z.typ.kolor(context),
+                        tytul: 'Linia ${z.linia}',
+                        wybrany: z.id == _wybraneId,
+                        naStukniecie: () => _pokaz(z),
+                      ),
+                  for (final p in _widocznePojazdy) _znacznikPojazdu(p),
+                ]),
+                const PodpisMapy(),
+              ],
             ),
-            children: [
-              podkladMapy(),
-              MarkerLayer(markers: [
-                if (_mojaPozycja != null) znacznikUzytkownika(_mojaPozycja!),
-                for (final z in _aktywne)
-                  znacznik(
-                    punkt: LatLng(z.szerokosc, z.dlugosc),
-                    ikona: z.typ.ikona,
-                    kolor: z.typ.kolor(context),
-                    tytul: 'Linia ${z.linia}',
-                    wybrany: z.id == _wybraneId,
-                    naStukniecie: () => _pokaz(z),
-                  ),
-              ]),
-              const PodpisMapy(),
-            ],
-          ),
           ),
           KontrolkiMapy(
             kamera: _kamera,
@@ -135,19 +281,26 @@ class _MapaViewState extends State<MapaView> {
             naPolnoc: () => _kamera.rotate(0),
             mojaLokalizacja: _pokazMnie,
           ),
-          if (_blad != null)
+          if (_warstwa.pokazPojazdy || _blad != null)
+            Align(alignment: Alignment.topCenter, child: _pasekStanu(context)),
+          if (wybranyPojazd != null || wybranyPrzystanek != null)
             Align(
-              alignment: Alignment.topCenter,
+              alignment: Alignment.bottomCenter,
               child: Padding(
-                padding: const EdgeInsets.only(top: 8, left: 60, right: 60),
-                child: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: Kolory.tloKarty(context).withValues(alpha: 0.92),
-                    borderRadius: BorderRadius.circular(100),
-                    boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 6)],
-                  ),
-                  child: Text(_blad!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 13)),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 250),
+                  child: wybranyPojazd != null
+                      ? KartaPojazdu(
+                          key: ValueKey(wybranyPojazd.id),
+                          pojazd: wybranyPojazd,
+                          zamknij: () => setState(() => _wybranyPojazdId = null),
+                        )
+                      : KartaPrzystanku(
+                          key: ValueKey(wybranyPrzystanek!.id),
+                          slupek: wybranyPrzystanek!,
+                          zamknij: () => setState(() => _wybranyPrzystanekId = null),
+                        ),
                 ),
               ),
             ),
@@ -156,13 +309,224 @@ class _MapaViewState extends State<MapaView> {
     );
   }
 
+  Marker _znacznikPojazdu(Pojazd p) {
+    final szczegoly = _zblizona || p.id == _wybranyPojazdId;
+    return Marker(
+      point: LatLng(p.szerokosc, p.dlugosc),
+      width: szczegoly ? 90 : 22,
+      height: szczegoly ? 30 : 22,
+      child: GestureDetector(
+        onTap: () => setState(() {
+          _wybranyPrzystanekId = null;
+          _wybranyPojazdId = p.id == _wybranyPojazdId ? null : p.id;
+        }),
+        child: ZnacznikPojazdu(pojazd: p, szczegoly: szczegoly, zaznaczony: p.id == _wybranyPojazdId),
+      ),
+    );
+  }
+
+  Widget _trasaPojazdu(BuildContext context, Pojazd p) {
+    final kolor = p.jestTramwajem ? KoloryZTP.tramwaj(context) : KoloryZTP.autobus(context);
+    final podzial = _naZywo.podzialTrasy(p);
+    if (podzial != null) {
+      return PolylineLayer(polylines: [
+        Polyline(
+          points: podzial.przejechana,
+          color: kolor.withValues(alpha: 0.35),
+          strokeWidth: 7,
+          strokeCap: StrokeCap.butt,
+          strokeJoin: StrokeJoin.round,
+        ),
+        Polyline(
+          points: podzial.przejechana,
+          color: Colors.white.withValues(alpha: 0.9),
+          strokeWidth: 3,
+          strokeCap: StrokeCap.butt,
+          strokeJoin: StrokeJoin.round,
+          pattern: const StrokePattern.dashed(segments: [5, 6]),
+        ),
+        Polyline(
+          points: podzial.pozostala,
+          color: Colors.white,
+          strokeWidth: 9,
+          strokeCap: StrokeCap.round,
+          strokeJoin: StrokeJoin.round,
+        ),
+        Polyline(
+          points: podzial.pozostala,
+          color: kolor,
+          strokeWidth: 6,
+          strokeCap: StrokeCap.round,
+          strokeJoin: StrokeJoin.round,
+        ),
+      ]);
+    }
+    final k = _naZywo.kierunek(p);
+    if (k == null) return const SizedBox.shrink();
+    return PolylineLayer(polylines: [
+      Polyline(
+        points: [for (final w in k.trasa) LatLng(w.szerokosc, w.dlugosc)],
+        color: kolor.withValues(alpha: 0.7),
+        strokeWidth: 5,
+        strokeCap: StrokeCap.round,
+        strokeJoin: StrokeJoin.round,
+      ),
+    ]);
+  }
+
+  Widget _menuWarstw(BuildContext context) {
+    return PopupMenuButton<String>(
+      tooltip: 'Warstwy',
+      icon: Icon(Icons.layers, color: Kolory.marka(context)),
+      onSelected: (wybor) {
+        switch (wybor) {
+          case 'tramwaje':
+            _naZywo.tramwaje = !_naZywo.tramwaje;
+          case 'autobusy':
+            _naZywo.autobusy = !_naZywo.autobusy;
+          case 'odswiez':
+            _pobierz();
+            _naZywo.odswiez();
+        }
+      },
+      itemBuilder: (_) => [
+        CheckedPopupMenuItem(
+          value: 'tramwaje',
+          checked: _naZywo.tramwaje,
+          child: const Row(children: [Icon(Icons.tram, size: 20), SizedBox(width: 8), Text('Tramwaje na żywo')]),
+        ),
+        CheckedPopupMenuItem(
+          value: 'autobusy',
+          checked: _naZywo.autobusy,
+          child: const Row(
+              children: [Icon(Icons.directions_bus, size: 20), SizedBox(width: 8), Text('Autobusy na żywo')]),
+        ),
+        const PopupMenuDivider(),
+        const PopupMenuItem(
+          value: 'odswiez',
+          child: Row(children: [Icon(Icons.refresh, size: 20), SizedBox(width: 8), Text('Odśwież')]),
+        ),
+      ],
+    );
+  }
+
+  // MARK: Pasek stanu (warstwy, na żywo, legenda)
+
+  Widget _pasekStanu(BuildContext context) {
+    final szary = Kolory.drugorzedny(context);
+    final czas = _naZywo.ostatniaAktualizacja;
+    String dwa(int n) => n.toString().padLeft(2, '0');
+    return Container(
+      margin: const EdgeInsets.only(top: 8, left: 56, right: 56),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: tloKartyNaMapie(context).copyWith(borderRadius: BorderRadius.circular(16)),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_warstwa.pokazPojazdy) ...[
+            DefaultTextStyle.merge(
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_naZywo.blad != null) ...[
+                    Icon(Icons.wifi_off, size: 14, color: KoloryZTP.opoznienie(context)),
+                    const SizedBox(width: 8),
+                    Flexible(child: Text(_naZywo.blad!, textAlign: TextAlign.center)),
+                  ] else if (czas != null) ...[
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: const BoxDecoration(color: Kolory.zielony, shape: BoxShape.circle),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                          'Na żywo · ${_naZywo.pojazdy.length} pojazdów · ${dwa(czas.hour)}:${dwa(czas.minute)}'),
+                    ),
+                  ] else ...[
+                    const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2)),
+                    const SizedBox(width: 8),
+                    const Flexible(child: Text('Pobieram pojazdy z ZTP…')),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            DefaultTextStyle.merge(
+              style: TextStyle(fontSize: 11, color: szary),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 13,
+                      height: 8,
+                      child: Stack(children: [
+                        _kropka(KoloryZTP.tramwaj(context)),
+                        Positioned(left: 5, child: _kropka(KoloryZTP.autobus(context))),
+                      ]),
+                    ),
+                    const SizedBox(width: 4),
+                    const Text('na czas'),
+                    const SizedBox(width: 10),
+                    _kropka(KoloryZTP.opoznienie(context)),
+                    const SizedBox(width: 4),
+                    const Text('3–9 min'),
+                    const SizedBox(width: 10),
+                    _kropka(KoloryZTP.opoznienieDuze(context)),
+                    const SizedBox(width: 4),
+                    const Text('10+ min'),
+                    const SizedBox(width: 10),
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: szary, width: 1.5)),
+                    ),
+                    const SizedBox(width: 4),
+                    const Text('bez GPS'),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          if (_blad != null && _warstwa.pokazUtrudnienia)
+            Padding(
+              padding: EdgeInsets.only(top: _warstwa.pokazPojazdy ? 4 : 0),
+              child: Text(_blad!, textAlign: TextAlign.center, style: TextStyle(fontSize: 11, color: szary)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _kropka(Color kolor) => Container(
+        width: 8,
+        height: 8,
+        decoration: BoxDecoration(color: kolor, shape: BoxShape.circle),
+      );
+
   /// `MapUserLocationButton` – przesuń mapę na moje położenie.
   Future<void> _pokazMnie() async {
     try {
-      final p = await Lokalizacja.biezace();
+      final p = _lokalizacja.polozenie ?? await Lokalizacja.biezace();
       if (p == null || !mounted) return;
-      setState(() => _mojaPozycja = p);
       _kamera.move(p, max(_kamera.camera.zoom, 15));
     } catch (_) {}
   }
+
+}
+
+extension _TytulAppBar on AppBar {
+  /// AppBar z innym tytułem (pasekTytulu ustawia tylko tekst).
+  AppBar copyWithTitle(Widget tytul) => AppBar(
+        title: tytul,
+        centerTitle: true,
+        backgroundColor: backgroundColor,
+        surfaceTintColor: surfaceTintColor,
+        scrolledUnderElevation: scrolledUnderElevation,
+        actions: actions,
+        automaticallyImplyLeading: automaticallyImplyLeading,
+      );
 }

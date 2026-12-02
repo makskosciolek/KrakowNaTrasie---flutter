@@ -27,7 +27,8 @@ const _wstep =
 const _sekcje = [
   _Sekcja('Kto może z tego korzystać?', null, [
     _Punkt('Pasażer',
-        'Wchodzisz bez konta („Przeglądaj bez logowania”) i po prostu patrzysz, co się dzieje.',
+        'Wchodzisz bez konta („Przeglądaj bez logowania”) i masz menu z rozkładem jazdy, '
+            'mapą pojazdów na żywo i tablicą alertów.',
         Icons.directions_walk),
     _Punkt('Zgłaszający',
         'Zakładasz konto i możesz dodawać zgłoszenia, głosować i komentować.', Icons.campaign),
@@ -66,6 +67,24 @@ const _sekcje = [
         'Ważne komunikaty i nowe utrudnienia wpadają do powiadomień i na tablicę alertów, '
             'więc nic cię nie ominie.',
         Icons.notifications_none),
+    _Punkt('Rozkład jazdy (dane ZTP Kraków)',
+        'Pole „Rozkład jazdy” na ekranie Start: wybierasz tramwaj albo autobus, numer linii i przystanek. '
+            'Widzisz trasę na mapie (wybrany przystanek jest podświetlony), możesz zmienić kierunek '
+            'jednym przyciskiem, a pod spodem masz najbliższe odjazdy („za 5 min”) i cały rozkład na dziś. '
+            'Możesz też wybrać dowolny dzień i godzinę albo otworzyć pełną tabliczkę przystankową '
+            '(dni robocze, soboty, niedziele). Dane to oficjalny rozkład GTFS z gtfs.ztp.krakow.pl, '
+            'odświeżany raz na dobę.',
+        Icons.tram),
+    _Punkt('Pojazdy na żywo',
+        'Na mapie widać wszystkie tramwaje i autobusy ZTP, odświeżane co 10 sekund. Z daleka to kropki, '
+            'po przybliżeniu numer linii. Opóźnione mają inny kolor i ikonę zegara (bursztyn 3–9 min, '
+            'czerwień 10+ min) oraz „+X”. Pojazdy bez GPS też są – pozycja liczona z rozkładu i opóźnienia '
+            '(przerywana ramka). Pozycje są przyciągane do trasy, więc pojazdy nie uciekają na boki. '
+            'Stuknij pojazd, żeby zobaczyć jego trasę i opóźnienie – odcinek już przejechany jest wyblakły '
+            'w białe paski, pozostały w pełnym kolorze. Na górze mapy wybierasz: Wszystko / Pojazdy / '
+            'Utrudnienia. Po przybliżeniu widać przystanki – stuknięcie pokazuje najbliższe odjazdy wszystkich '
+            'linii. Jak zgodzisz się na lokalizację, mapa sama przybliża się na Twoją okolicę.',
+        Icons.directions_bus_outlined),
     _Punkt('Ekran główny',
         'Po zalogowaniu od razu widzisz najważniejsze rzeczy: ile jest teraz utrudnień '
             'i szybkie skróty do najczęściej używanych funkcji.',

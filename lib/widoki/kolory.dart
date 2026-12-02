@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 
 import '../model/enumy.dart';
 import '../model/osiagniecia.dart';
+import '../model/rozklad_jazdy.dart';
 import '../model/uzytkownicy.dart';
 
 Color _hex(int hex) => Color(0xFF000000 | hex);
@@ -123,4 +124,40 @@ extension TypUtrudnieniaUI on TypUtrudnienia {
         TypUtrudnienia.opoznienie => Icons.access_time_filled,
         TypUtrudnienia.objazd => Icons.assistant_direction,
       };
+}
+
+// MARK: - Rozkład jazdy (ZTP)
+
+extension KoloryZTP on Kolory {
+  /// Tramwaje – granat marki.
+  static Color tramwaj(BuildContext c) => Kolory.marka(c);
+
+  /// Autobusy – morski błękit (odróżnia się od tramwajów).
+  static Color autobus(BuildContext c) => Kolory.zalezny(c, 0x1E6F8C, 0x5FB3CF);
+
+  /// Linie nocne – grafit.
+  static Color liniaNocna(BuildContext c) => Kolory.zalezny(c, 0x2E3142, 0x7C80A0);
+
+  /// Pojazd opóźniony (3–9 min) – bursztyn.
+  static Color opoznienie(BuildContext c) => Kolory.zalezny(c, 0xD98A00, 0xF2A93B);
+
+  /// Pojazd mocno opóźniony (≥ 10 min) – czerwień.
+  static Color opoznienieDuze(BuildContext c) => Kolory.zalezny(c, 0xC62828, 0xEF5350);
+}
+
+extension RodzajPojazduUI on RodzajPojazdu {
+  IconData get ikona => switch (this) {
+        RodzajPojazdu.tramwaj => Icons.tram,
+        RodzajPojazdu.autobus => Icons.directions_bus,
+      };
+
+  Color kolor(BuildContext c) =>
+      this == RodzajPojazdu.tramwaj ? KoloryZTP.tramwaj(c) : KoloryZTP.autobus(c);
+}
+
+extension LiniaZTPUI on LiniaZTP {
+  Color kolor(BuildContext c) {
+    if (jestNocna) return KoloryZTP.liniaNocna(c);
+    return rodzaj.kolor(c);
+  }
 }

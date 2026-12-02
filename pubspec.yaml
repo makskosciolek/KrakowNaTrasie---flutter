@@ -21,6 +21,10 @@ dependencies:
   geolocator: ^13.0.1
   # Odwrotne geokodowanie – adres z mapy (zamiast CLGeocoder)
   http: ^1.2.2
+  # Rozkład ZTP: rozpakowanie paczek GTFS (ZIP) – czysty Dart, działa też w przeglądarce
+  archive: ^3.6.1
+  # Pamięć podręczna paczek ZTP na dysku (wersja .exe)
+  path_provider: ^2.1.4
 
 dev_dependencies:
   flutter_test:

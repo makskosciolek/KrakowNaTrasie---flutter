@@ -6,7 +6,7 @@ import 'kolory.dart';
 import 'logowanie_view.dart';
 import 'rejestracja_view.dart';
 import 'stan_aplikacji.dart';
-import 'tablica_alertow_view.dart';
+import 'gosc_view.dart';
 import 'wspolne.dart';
 
 /// Menu główne – odpowiednik pętli `while True` z main.py.
@@ -115,11 +115,11 @@ class _EkranStartowyState extends State<EkranStartowy> {
                     ),
                   ),
 
-                  // Bez logowania = Pasażer (UC01: przeglądanie tablicy alertów)
+                  // Bez logowania = Pasażer: menu z rozkładem, mapą na żywo i tablicą alertów
                   const SizedBox(height: 16),
                   TextButton(
                     style: TextButton.styleFrom(foregroundColor: Colors.white),
-                    onPressed: () => przejdz(context, (_) => const TablicaAlertowView()),
+                    onPressed: () => przejdz(context, (_) => const GoscView()),
                     child: const Text('Przeglądaj bez logowania',
                         style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                   ),

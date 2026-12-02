@@ -1,9 +1,10 @@
 // Lokalizacja urządzenia i odwrotne geokodowanie
 // (odpowiedniki CLLocationManager / CLLocationUpdate / CLGeocoder z iOS).
 
+import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show ChangeNotifier, kIsWeb;
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
@@ -93,4 +94,40 @@ class Lokalizacja {
 
 class BrakDostepuDoLokalizacji implements Exception {
   const BrakDostepuDoLokalizacji();
+}
+
+/// Położenie urządzenia dla mapy. Po zgodzie użytkownika lokalizacja jest śledzona,
+/// dopóki mapa jest na ekranie (start/stop), a mapa przybliża się na okolicę.
+class SledzenieLokalizacji extends ChangeNotifier {
+  LatLng? _polozenie;
+  StreamSubscription<Position>? _subskrypcja;
+
+  LatLng? get polozenie => _polozenie;
+
+  /// Pyta o zgodę (tylko za pierwszym razem) i zaczyna śledzić położenie.
+  Future<void> start() async {
+    try {
+      var zgoda = await Geolocator.checkPermission();
+      if (zgoda == LocationPermission.denied) zgoda = await Geolocator.requestPermission();
+      if (zgoda != LocationPermission.always && zgoda != LocationPermission.whileInUse) return;
+      await _subskrypcja?.cancel();
+      _subskrypcja = Geolocator.getPositionStream(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 20),
+      ).listen((p) {
+        _polozenie = LatLng(p.latitude, p.longitude);
+        notifyListeners();
+      }, onError: (_) {});
+    } catch (_) {}
+  }
+
+  void stop() {
+    _subskrypcja?.cancel();
+    _subskrypcja = null;
+  }
+
+  @override
+  void dispose() {
+    stop();
+    super.dispose();
+  }
 }
