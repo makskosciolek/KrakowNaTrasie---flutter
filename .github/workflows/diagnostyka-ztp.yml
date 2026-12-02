@@ -1,0 +1,14 @@
+# Jednorazowe sprawdzenie, czy serwer ZTP pozwala przeglądarce pobierać dane (CORS).
+name: Diagnostyka ZTP
+on: workflow_dispatch
+jobs:
+  cors:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          for f in GTFS_KRK_T.zip GTFS_KRK_A.zip VehiclePositions_T.pb VehiclePositions_A.pb TripUpdates_T.pb TripUpdates_A.pb; do
+            echo "== $f"
+            curl -sS -o /dev/null -D - -H "Origin: https://makskosciolek.github.io" "https://gtfs.ztp.krakow.pl/$f" | grep -iE "^HTTP|access-control|content-length|content-type|cache-control"
+            echo "-- preflight"
+            curl -sS -o /dev/null -D - -X OPTIONS -H "Origin: https://makskosciolek.github.io" -H "Access-Control-Request-Method: GET" "https://gtfs.ztp.krakow.pl/$f" | grep -iE "^HTTP|access-control"
+          done
