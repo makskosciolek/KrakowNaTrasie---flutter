@@ -8,6 +8,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'podpowiedzi.dart';
+
 import '../baza/baza.dart';
 import '../model/enumy.dart';
 import '../model/zgloszenie.dart';
@@ -139,7 +141,9 @@ class _TablicaAlertowViewState extends State<TablicaAlertowView> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Podpowiedz(id: 'alerty', child: _buduj(context));
+
+  Widget _buduj(BuildContext context) {
     final stan = StanScope.of(context);
     final widoczne = _widoczne;
 
@@ -163,10 +167,13 @@ class _TablicaAlertowViewState extends State<TablicaAlertowView> {
         tytul: 'Tablica alertów',
         akcje: [
           if (stan.biezacy.mozeZglaszac())
-            IconButton(
-              tooltip: 'Dodaj zgłoszenie',
-              icon: Icon(Icons.add, color: Kolory.marka(context)),
-              onPressed: () => pokazArkusz(context, (_) => NoweZgloszenieView(poDodaniu: _pobierz)),
+            Podpowiedz(
+              id: 'nowe_zgloszenie',
+              child: IconButton(
+                tooltip: 'Dodaj zgłoszenie',
+                icon: Icon(Icons.add, color: Kolory.marka(context)),
+                onPressed: () => pokazArkusz(context, (_) => NoweZgloszenieView(poDodaniu: _pobierz)),
+              ),
             ),
         ],
       ),

@@ -8,8 +8,10 @@
 
 import 'package:flutter/material.dart';
 
+import 'podpowiedzi.dart';
+
 class _Punkt {
-  const _Punkt(this.tytul, this.opis, this.ikona, {this.kroki = const [], this.wskazowka});
+  const _Punkt(this.tytul, this.opis, this.ikona, {this.kroki = const [], this.wskazowka, this.ids = const []});
   final String tytul;
   final String opis;
   final IconData ikona;
@@ -17,6 +19,9 @@ class _Punkt {
   /// „Jak to zrobić” – pokazywane po najechaniu / stuknięciu.
   final List<String> kroki;
   final String? wskazowka;
+
+  /// Id elementów telefonu (Podpowiedz), nad którymi kursor podświetla tę kartę.
+  final List<String> ids;
 }
 
 class _Zakladka {
@@ -38,7 +43,10 @@ const _wstep =
 // MARK: - Dolny pasek (makieta)
 
 class _ElementPaska {
-  const _ElementPaska(this.tytul, this.ikona, this.opis, {this.plus = false});
+  const _ElementPaska(this.tytul, this.ikona, this.opis, {this.plus = false, this.ids = const []});
+
+  /// Id elementów telefonu (Podpowiedz), które podświetlają tę ikonę makiety.
+  final List<String> ids;
   final String tytul;
   final IconData ikona;
   final String opis;
@@ -46,17 +54,17 @@ class _ElementPaska {
 }
 
 const _pasek = [
-  _ElementPaska('Start', Icons.home,
+  _ElementPaska('Start', Icons.home, ids: ['pasek_start', 'ekran_start'],
       'Ekran główny: ile jest teraz utrudnień w Krakowie, pole „Rozkład jazdy” i kafelki „Na skróty”.'),
-  _ElementPaska('Mapa', Icons.map,
+  _ElementPaska('Mapa', Icons.map, ids: ['pasek_mapa', 'mapa'],
       'Mapa Krakowa: utrudnienia (pinezki) i tramwaje oraz autobusy ZTP na żywo. Kliknij pojazd albo przystanek.'),
-  _ElementPaska('Nowe', Icons.add,
+  _ElementPaska('Nowe', Icons.add, ids: ['plus', 'nowe_zgloszenie'],
       'Plusik = NOWE ZGŁOSZENIE. Otwiera formularz: rodzaj utrudnienia, linia, miejsce na mapie i opis. '
           'Dostępny po zalogowaniu (gość widzi go wyszarzonego).',
       plus: true),
-  _ElementPaska('Alerty', Icons.view_list,
+  _ElementPaska('Alerty', Icons.view_list, ids: ['pasek_alerty', 'alerty'],
       'Tablica alertów: lista zgłoszeń z filtrem Aktywne / Wszystkie. Kliknij zgłoszenie, żeby je ocenić.'),
-  _ElementPaska('Konto', Icons.person,
+  _ElementPaska('Konto', Icons.person, ids: ['pasek_konto', 'konto'],
       'Moje konto: dane, moje zgłoszenia, aktywność, reputacja, osiągnięcia z paskiem postępu i wylogowanie.'),
 ];
 
@@ -69,7 +77,7 @@ const _zakladki = [
     'Pierwszy raz tutaj? Najedź myszką na element, żeby zobaczyć, co robi i jak go użyć '
         '(na telefonie – stuknij).',
     [
-      _Punkt('Ekran startowy', 'Pierwszy ekran z logo i trzema przyciskami.', Icons.login,
+      _Punkt('Ekran startowy', 'Pierwszy ekran z logo i trzema przyciskami.', Icons.login, ids: ['ekran_startowy'],
           kroki: [
             '„Zaloguj się” – login albo e-mail i hasło.',
             '„Załóż konto” – e-mail, login i hasło (dwa razy).',
@@ -78,6 +86,7 @@ const _zakladki = [
           wskazowka: 'Konta testowe: kierowca / Kierowca123 albo zglaszajacy / Zglaszajacy123.'),
       _Punkt('Plusik „+” – nowe zgłoszenie',
           'Duży, pomarańczowy przycisk na środku dolnego paska. Tym dodajesz utrudnienie.', Icons.add_circle,
+          ids: ['plus', 'nowe_zgloszenie'],
           kroki: [
             'Kliknij „+” na dolnym pasku (albo kafelek „Nowe zgłoszenie” na Starcie, albo „+” w rogu Alertów).',
             'Wybierz rodzaj utrudnienia: Awaria, Wypadek, Opóźnienie albo Objazd.',
@@ -88,12 +97,14 @@ const _zakladki = [
           ],
           wskazowka: 'Plusik działa po zalogowaniu. Gość (Pasażer) może tylko przeglądać.'),
       _Punkt('Start – ekran główny', 'Pierwsza zakładka po zalogowaniu.', Icons.home_outlined,
+          ids: ['pasek_start', 'ekran_start'],
           kroki: [
             'Karta „TERAZ W KRAKOWIE” – ile utrudnień jest aktywnych w tej chwili.',
             'Pole „Rozkład jazdy” – otwiera rozkład ZTP.',
             '„Na skróty” – Tablica alertów i Nowe zgłoszenie jednym kliknięciem.',
           ]),
       _Punkt('Rozkład jazdy', 'Oficjalny rozkład ZTP Kraków dla każdej linii i przystanku.', Icons.schedule,
+          ids: ['rozklad'],
           kroki: [
             'Wybierz Tramwaje albo Autobusy, potem numer linii.',
             'Wybierz przystanek – na mapie zobaczysz trasę z podświetlonym przystankiem.',
@@ -102,6 +113,7 @@ const _zakladki = [
             '„Pełna tabliczka przystankowa” – dni robocze, soboty i niedziele.',
           ]),
       _Punkt('Mapa', 'Utrudnienia i pojazdy na żywo na mapie Krakowa.', Icons.map_outlined,
+          ids: ['pasek_mapa', 'mapa'],
           kroki: [
             'Na górze wybierz, co widać: Wszystko / Pojazdy / Utrudnienia.',
             'Kliknij pojazd – zobaczysz jego trasę, kierunek i opóźnienie.',
@@ -112,6 +124,7 @@ const _zakladki = [
           ],
           wskazowka: 'Kolory pojazdów: zwykły = na czas, bursztyn = 3–9 min, czerwień = 10+ min opóźnienia.'),
       _Punkt('Alerty – tablica zgłoszeń', 'Lista wszystkich zgłoszonych utrudnień.', Icons.view_list_outlined,
+          ids: ['pasek_alerty', 'alerty'],
           kroki: [
             'Filtr na górze: Aktywne albo Wszystkie (także wygasłe).',
             'Kliknij zgłoszenie, żeby zobaczyć szczegóły i miejsce na mapie.',
@@ -119,6 +132,7 @@ const _zakladki = [
           ]),
       _Punkt('Szczegóły zgłoszenia i głosowanie', 'Tu oceniasz, czy zgłoszenie jest prawdziwe.',
           Icons.thumbs_up_down_outlined,
+          ids: ['glosowanie'],
           kroki: [
             'Otwórz zgłoszenie z Alertów albo z mapy.',
             '„Potwierdzam” – utrudnienie naprawdę jest.',
@@ -126,6 +140,7 @@ const _zakladki = [
           ],
           wskazowka: 'Głos kierowcy liczy się ×3, eksperta ×2. Potwierdzone zgłoszenia podnoszą reputację autora.'),
       _Punkt('Konto', 'Ostatnia zakładka dolnego paska.', Icons.person_outline,
+          ids: ['pasek_konto', 'konto'],
           kroki: [
             'Kliknij sekcję (Dane konta, Moje zgłoszenia, Aktywność, Osiągnięcia), żeby ją rozwinąć.',
             'W Osiągnięciach widać pasek postępu i nagrody – wszystkie = status Eksperta.',
@@ -244,6 +259,25 @@ class OpisAplikacji extends StatefulWidget {
 
 class _OpisAplikacjiState extends State<OpisAplikacji> {
   int _zakladka = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    Podpowiedzi.aktywna.addListener(_zmianaPodpowiedzi);
+  }
+
+  @override
+  void dispose() {
+    Podpowiedzi.aktywna.removeListener(_zmianaPodpowiedzi);
+    super.dispose();
+  }
+
+  /// Kursor nad elementem telefonu, który opisuje Przewodnik → pokaż Przewodnik.
+  void _zmianaPodpowiedzi() {
+    final id = Podpowiedzi.aktywna.value;
+    if (id == null || _zakladka == 0 || !mounted) return;
+    if (_zakladki[0].punkty.any((p) => p.ids.contains(id))) setState(() => _zakladka = 0);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -389,7 +423,19 @@ class _MakietaPaskaState extends State<_MakietaPaska> {
 
   @override
   Widget build(BuildContext context) {
-    final aktywny = _wskazany ?? _przypiety;
+    return ValueListenableBuilder<String?>(
+      valueListenable: Podpowiedzi.aktywna,
+      builder: (context, id, _) {
+        int? zTelefonu;
+        for (var i = 0; i < _pasek.length; i++) {
+          if (id != null && _pasek[i].ids.contains(id)) zTelefonu = i;
+        }
+        return _tresc(context, _wskazany ?? _przypiety ?? zTelefonu);
+      },
+    );
+  }
+
+  Widget _tresc(BuildContext context, int? aktywny) {
     final kolory = widget.kolory;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
@@ -518,13 +564,48 @@ class _KartaPunktuState extends State<_KartaPunktu> {
   bool _najechany = false;
   bool _przypiety = false;
 
+  /// Kursor jest nad elementem telefonu, który opisuje ta karta – lekkie podświetlenie.
+  bool _zTelefonu = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Podpowiedzi.aktywna.addListener(_zmianaPodpowiedzi);
+    _zTelefonu = _pasuje();
+  }
+
+  @override
+  void dispose() {
+    Podpowiedzi.aktywna.removeListener(_zmianaPodpowiedzi);
+    super.dispose();
+  }
+
+  bool _pasuje() {
+    final id = Podpowiedzi.aktywna.value;
+    return id != null && widget.punkt.ids.contains(id);
+  }
+
+  void _zmianaPodpowiedzi() {
+    final teraz = _pasuje();
+    if (teraz == _zTelefonu || !mounted) return;
+    setState(() => _zTelefonu = teraz);
+    if (teraz) {
+      // przewiń instrukcję tak, żeby podświetlona karta była widoczna
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_zTelefonu) return;
+        Scrollable.ensureVisible(context,
+            duration: const Duration(milliseconds: 350), curve: Curves.easeOut, alignment: 0.3);
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = widget.punkt;
     final kolory = widget.kolory;
     final rozwijana = p.kroki.isNotEmpty || p.wskazowka != null;
-    final podswietlona = _najechany || _przypiety;
-    final rozwinieta = rozwijana && podswietlona;
+    final podswietlona = _najechany || _przypiety || _zTelefonu;
+    final rozwinieta = rozwijana && (_najechany || _przypiety);
 
     return MouseRegion(
       cursor: rozwijana ? SystemMouseCursors.click : SystemMouseCursors.basic,

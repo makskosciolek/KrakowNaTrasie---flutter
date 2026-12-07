@@ -1,6 +1,8 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+
+import 'podpowiedzi.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -69,7 +71,9 @@ class _NoweZgloszenieViewState extends State<NoweZgloszenieView> {
   void _zamknij() => Navigator.of(context).pop();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Podpowiedz(id: 'nowe_zgloszenie', child: _buduj(context));
+
+  Widget _buduj(BuildContext context) {
     final marka = Kolory.marka(context);
     return Scaffold(
       backgroundColor: Kolory.tloAplikacji(context),

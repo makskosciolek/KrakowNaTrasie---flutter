@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+
+import 'podpowiedzi.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -206,7 +208,9 @@ class _MapaViewState extends State<MapaView> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Podpowiedz(id: 'mapa', child: _buduj(context));
+
+  Widget _buduj(BuildContext context) {
     _ustawRuch(); // zależy od zbliżenia i wybranego pojazdu – oba zmieniają się przez setState
     final wybranyPojazd = _wybranyPojazd;
     final wybranyPrzystanek = _wybranyPrzystanek;

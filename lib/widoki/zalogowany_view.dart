@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'podpowiedzi.dart';
+
 import '../baza/baza.dart';
 import '../model/enumy.dart';
 import '../model/rozklad_jazdy.dart';
@@ -57,7 +59,9 @@ class _ZalogowanyViewState extends State<ZalogowanyView> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Podpowiedz(id: 'ekran_start', child: _buduj(context));
+
+  Widget _buduj(BuildContext context) {
     final uzytkownik = widget.uzytkownik;
     return Scaffold(
       backgroundColor: Kolory.tloAplikacji(context),
@@ -295,7 +299,9 @@ class _ZalogowanyViewState extends State<ZalogowanyView> {
   // MARK: - Rozkład jazdy
 
   /// Pole „Rozkład jazdy” (dane ZTP) – na razie tutaj zamiast zakładki w dolnym pasku.
-  Widget _poleRozkladu(BuildContext context) {
+  Widget _poleRozkladu(BuildContext context) => Podpowiedz(id: 'rozklad', child: _poleRozkladuTresc(context));
+
+  Widget _poleRozkladuTresc(BuildContext context) {
     Widget ikonaPojazdu(IconData ikona, Color kolor) => Container(
           width: 44,
           height: 44,
@@ -363,21 +369,21 @@ class _ZalogowanyViewState extends State<ZalogowanyView> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            child: _kafel(context, 'Tablica alertów', Icons.view_list_outlined, Kolory.marka(context),
-                () => przejdz(context, (_) => const TablicaAlertowView())),
+            child: Podpowiedz(id: 'alerty', child: _kafel(context, 'Tablica alertów', Icons.view_list_outlined, Kolory.marka(context),
+                () => przejdz(context, (_) => const TablicaAlertowView()))),
           ),
 
           // Zgłaszać może tylko Zgłaszający / Kierowca.
           if (uzytkownik.mozeZglaszac()) ...[
             const SizedBox(width: 10),
             Expanded(
-              child: _kafel(context, 'Nowe zgłoszenie', Icons.add, Kolory.akcent(context),
-                  () => pokazArkusz(context, (_) => NoweZgloszenieView(poDodaniu: _pobierz))),
+              child: Podpowiedz(id: 'nowe_zgloszenie', child: _kafel(context, 'Nowe zgłoszenie', Icons.add, Kolory.akcent(context),
+                  () => pokazArkusz(context, (_) => NoweZgloszenieView(poDodaniu: _pobierz)))),
             ),
           ],
           const SizedBox(width: 10),
           Expanded(
-            child: _kafel(
+            child: Podpowiedz(id: 'konto', child: _kafel(
                 context,
                 'Moje konto',
                 Icons.person,
@@ -385,7 +391,7 @@ class _ZalogowanyViewState extends State<ZalogowanyView> {
                 () => przejdz(
                     context,
                     (c) => KontoView(
-                        uzytkownik: StanScope.of(c).zalogowany ?? widget.uzytkownik))),
+                        uzytkownik: StanScope.of(c).zalogowany ?? widget.uzytkownik)))),
           ),
         ],
       ),

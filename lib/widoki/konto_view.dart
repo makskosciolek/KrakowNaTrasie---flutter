@@ -10,6 +10,8 @@ import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
 
+import 'podpowiedzi.dart';
+
 import '../baza/baza.dart';
 import '../model/enumy.dart';
 import '../model/formatowanie_daty.dart';
@@ -65,7 +67,9 @@ class _KontoViewState extends State<KontoView> {
   int get _zdobyte => Osiagniecie.wszystkie.where((o) => o.czySpelnione(_statystyki)).length;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Podpowiedz(id: 'konto', child: _buduj(context));
+
+  Widget _buduj(BuildContext context) {
     final konto = _konto;
     final dane = _dane;
     return Scaffold(

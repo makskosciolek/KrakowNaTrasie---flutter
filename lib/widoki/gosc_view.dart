@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'podpowiedzi.dart';
+
 import 'kolory.dart';
 import 'logowanie_view.dart';
 import 'mapa_view.dart';
@@ -14,7 +16,9 @@ class GoscView extends StatelessWidget {
   const GoscView({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Podpowiedz(id: 'ekran_startowy', child: _buduj(context));
+
+  Widget _buduj(BuildContext context) {
     return Scaffold(
       backgroundColor: Kolory.tloAplikacji(context),
       appBar: pasekTytulu(context, tytul: 'Kraków na Trasie'),
@@ -42,6 +46,11 @@ class GoscView extends StatelessWidget {
   }
 
   Widget _pozycja(BuildContext context, String tytul, String opis, IconData ikona, Color kolor, WidgetBuilder cel) {
+    final id = tytul.startsWith('Rozkład') ? 'rozklad' : (tytul.startsWith('Mapa') ? 'mapa' : 'alerty');
+    return Podpowiedz(id: id, child: _pozycjaTresc(context, tytul, opis, ikona, kolor, cel));
+  }
+
+  Widget _pozycjaTresc(BuildContext context, String tytul, String opis, IconData ikona, Color kolor, WidgetBuilder cel) {
     return Container(
       decoration: BoxDecoration(
         color: Kolory.tloKarty(context),

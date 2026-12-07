@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'podpowiedzi.dart';
+
 import '../model/przypadki.dart';
 import 'glowny_view.dart';
 import 'kolory.dart';
@@ -42,7 +44,9 @@ class _EkranStartowyState extends State<EkranStartowy> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Podpowiedz(id: 'ekran_startowy', child: _buduj(context));
+
+  Widget _buduj(BuildContext context) {
     return Scaffold(
       body: Stack(
         fit: StackFit.expand,

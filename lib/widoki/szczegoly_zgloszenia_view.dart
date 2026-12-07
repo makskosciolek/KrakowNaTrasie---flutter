@@ -1,6 +1,8 @@
 import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
+
+import 'podpowiedzi.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -42,7 +44,9 @@ class _SzczegolyZgloszeniaViewState extends State<SzczegolyZgloszeniaView> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Podpowiedz(id: 'glosowanie', child: _buduj(context));
+
+  Widget _buduj(BuildContext context) {
     final z = _aktualne;
     final kolor = z.typ.kolor(context);
     return Scaffold(

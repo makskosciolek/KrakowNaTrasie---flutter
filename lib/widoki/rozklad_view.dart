@@ -7,6 +7,8 @@ import 'dart:async';
 import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
+
+import 'podpowiedzi.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -71,7 +73,9 @@ class _RozkladViewState extends State<RozkladView> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Podpowiedz(id: 'rozklad', child: _buduj(context));
+
+  Widget _buduj(BuildContext context) {
     final rozklad = _rozklad;
     return Scaffold(
       backgroundColor: Kolory.tloAplikacji(context),
@@ -213,7 +217,9 @@ class _LiniaRozkladViewState extends State<LiniaRozkladView> {
           linia: widget.linia, rozklad: widget.rozklad, nrKierunku: _nrKierunku, przystanek: p));
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Podpowiedz(id: 'rozklad', child: _buduj(context));
+
+  Widget _buduj(BuildContext context) {
     final linia = widget.linia;
     final kierunek = _kierunek;
     final kolor = linia.kolor(context);

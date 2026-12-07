@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'podpowiedzi.dart';
+
 import '../model/uzytkownicy.dart';
 import 'konto_view.dart';
 import 'kolory.dart';
@@ -128,15 +130,15 @@ class _GlownyViewState extends State<GlownyView> {
             height: _wysokoscPaska,
             child: Row(
               children: [
-                _przycisk(context, Zakladka.start),
-                _przycisk(context, Zakladka.mapa),
+                Expanded(child: Podpowiedz(id: 'pasek_start', child: _przycisk(context, Zakladka.start))),
+                Expanded(child: Podpowiedz(id: 'pasek_mapa', child: _przycisk(context, Zakladka.mapa))),
                 const Expanded(child: SizedBox()), // miejsce na „+”
-                _przycisk(context, Zakladka.alerty),
-                _przycisk(context, Zakladka.konto),
+                Expanded(child: Podpowiedz(id: 'pasek_alerty', child: _przycisk(context, Zakladka.alerty))),
+                Expanded(child: Podpowiedz(id: 'pasek_konto', child: _przycisk(context, Zakladka.konto))),
               ],
             ),
           ),
-          Positioned(top: 0, left: 0, right: 0, child: Center(child: _plus(context))),
+          Positioned(top: 0, left: 0, right: 0, child: Center(child: Podpowiedz(id: 'plus', child: _plus(context)))),
         ],
       ),
     );
@@ -144,7 +146,7 @@ class _GlownyViewState extends State<GlownyView> {
 
   Widget _przycisk(BuildContext context, Zakladka z) {
     final kolor = _zakladka == z ? Kolory.marka(context) : Kolory.drugorzedny(context);
-    return Expanded(
+    return SizedBox.expand(
       child: InkWell(
         onTap: () => setState(() => _zakladka = z),
         child: Padding(
