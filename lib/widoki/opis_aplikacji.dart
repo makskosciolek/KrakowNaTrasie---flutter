@@ -4,7 +4,7 @@
 //
 // Interaktywny: zakładki (Przewodnik / Funkcje / Role), makieta dolnego paska, na której
 // po najechaniu myszką na ikonę widać, do czego służy, oraz karty, które po najechaniu
-// podświetlają się i rozwijają instrukcję krok po kroku (na telefonie – po stuknięciu).
+// się podświetlają, a po kliknięciu rozwijają instrukcję krok po kroku.
 
 import 'package:flutter/material.dart';
 
@@ -74,8 +74,8 @@ const _zakladki = [
   _Zakladka(
     'Przewodnik',
     Icons.explore_outlined,
-    'Pierwszy raz tutaj? Najedź myszką na element, żeby zobaczyć, co robi i jak go użyć '
-        '(na telefonie – stuknij).',
+    'Pierwszy raz tutaj? Kliknij kartę, żeby zobaczyć, jak tego użyć. Najedź myszką na przycisk '
+        'w telefonie obok – podświetli się jego opis.',
     [
       _Punkt('Ekran startowy', 'Pierwszy ekran z logo i trzema przyciskami.', Icons.login, ids: ['ekran_startowy'],
           kroki: [
@@ -151,7 +151,7 @@ const _zakladki = [
   _Zakladka(
     'Funkcje',
     Icons.auto_awesome_outlined,
-    'Co można robić w aplikacji. Najedź na funkcję, żeby zobaczyć więcej.',
+    'Co można robić w aplikacji. Kliknij funkcję, żeby zobaczyć, gdzie ją znaleźć.',
     [
       _Punkt(
           'Dodawać zgłoszenia',
@@ -549,7 +549,7 @@ class _MakietaPaskaState extends State<_MakietaPaska> {
   }
 }
 
-/// Karta funkcji: po najechaniu podświetla się i rozwija „Jak to zrobić” (na telefonie – po stuknięciu).
+/// Karta funkcji: po najechaniu podświetla się, po kliknięciu rozwija „Jak to zrobić”.
 class _KartaPunktu extends StatefulWidget {
   const _KartaPunktu({required this.punkt, required this.kolory});
 
@@ -605,7 +605,7 @@ class _KartaPunktuState extends State<_KartaPunktu> {
     final kolory = widget.kolory;
     final rozwijana = p.kroki.isNotEmpty || p.wskazowka != null;
     final podswietlona = _najechany || _przypiety || _zTelefonu;
-    final rozwinieta = rozwijana && (_najechany || _przypiety);
+    final rozwinieta = rozwijana && _przypiety; // rozwija się tylko po kliknięciu
 
     return MouseRegion(
       cursor: rozwijana ? SystemMouseCursors.click : SystemMouseCursors.basic,
