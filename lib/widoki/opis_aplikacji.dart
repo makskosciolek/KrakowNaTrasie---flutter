@@ -1,22 +1,33 @@
-// Opis aplikacji („O aplikacji”) – ta sama treść co README.md.
+// Opis aplikacji („O aplikacji”) – przewodnik dla osoby, która widzi aplikację pierwszy raz.
 // W przeglądarce na szerokim ekranie wyświetlany obok ramki telefonu,
 // na wąskim ekranie jako osobna strona otwierana przyciskiem.
+//
+// Interaktywny: zakładki (Przewodnik / Funkcje / Role), makieta dolnego paska, na której
+// po najechaniu myszką na ikonę widać, do czego służy, oraz karty, które po najechaniu
+// podświetlają się i rozwijają instrukcję krok po kroku (na telefonie – po stuknięciu).
 
 import 'package:flutter/material.dart';
 
 class _Punkt {
-  const _Punkt(this.tytul, this.opis, [this.ikona]);
-  final String? tytul;
+  const _Punkt(this.tytul, this.opis, this.ikona, {this.kroki = const [], this.wskazowka});
+  final String tytul;
   final String opis;
-  final IconData? ikona;
+  final IconData ikona;
+
+  /// „Jak to zrobić” – pokazywane po najechaniu / stuknięciu.
+  final List<String> kroki;
+  final String? wskazowka;
 }
 
-class _Sekcja {
-  const _Sekcja(this.tytul, this.wstep, this.punkty);
+class _Zakladka {
+  const _Zakladka(this.tytul, this.ikona, this.wstep, this.punkty);
   final String tytul;
-  final String? wstep;
+  final IconData ikona;
+  final String wstep;
   final List<_Punkt> punkty;
 }
+
+const _akcent = Color(0xFFE0705A); // cegła Mariackiego
 
 const _wstep =
     'Stoisz na przystanku, tramwaju nie ma, nikt nic nie wie. Znasz to? No właśnie.\n\n'
@@ -24,143 +35,624 @@ const _wstep =
     'w komunikacji miejskiej w Krakowie: awarie, wypadki, opóźnienia i objazdy. '
     'Ty widzisz to od razu i wiesz, czy czekać, czy iść na piechotę.';
 
-const _sekcje = [
-  _Sekcja('Kto może z tego korzystać?', null, [
-    _Punkt('Pasażer',
-        'Wchodzisz bez konta („Przeglądaj bez logowania”) i masz menu z rozkładem jazdy, '
-            'mapą pojazdów na żywo i tablicą alertów.',
-        Icons.directions_walk),
-    _Punkt('Zgłaszający',
-        'Zakładasz konto i możesz dodawać zgłoszenia, głosować i komentować.', Icons.campaign),
-    _Punkt('Kierowca',
-        'Zweryfikowane konto kierowcy. Oni wiedzą najlepiej, co jest na trasie, '
-            'więc ich głos liczy się za trzech.',
-        Icons.directions_bus),
-    _Punkt('Ekspert',
-        'Jak zdobędziesz wszystkie osiągnięcia, dostajesz ten status, '
-            'a twój głos liczy się podwójnie.',
-        Icons.workspace_premium),
-  ]),
-  _Sekcja('Co można robić?', null, [
-    _Punkt('Dodawać zgłoszenia',
-        'Coś się stało? Wybierasz typ (awaria, wypadek, opóźnienie, objazd), '
-            'zaznaczasz miejsce na mapie, dopisujesz parę słów i gotowe.',
-        Icons.add_circle_outline),
-    _Punkt('Przeglądać mapę',
-        'Wszystkie aktywne utrudnienia widać na mapie Krakowa, więc od razu wiesz, gdzie jest problem.',
-        Icons.map_outlined),
-    _Punkt('Głosować',
-        'Widzisz czyjeś zgłoszenie i potwierdzasz je („tak, stoi”) albo podważasz '
-            '(„nieprawda, już jeździ”). Dzięki temu bzdury szybko odpadają, '
-            'a prawdziwe zgłoszenia są wyżej.',
-        Icons.thumbs_up_down_outlined),
-    _Punkt('Zbierać reputację',
-        'Twoje zgłoszenia są potwierdzane przez innych? Rośnie ci reputacja. '
-            'Wrzucasz fejki? No to spada.',
-        Icons.trending_up),
-    _Punkt('Zdobywać osiągnięcia',
-        'Pierwsze zgłoszenie, pięć zgłoszeń, aktywne głosowanie, bycie zaufanym… '
-            'W „Moim koncie” widzisz pasek postępu i nagrody. '
-            'Zbierzesz wszystko, to zostajesz Ekspertem.',
-        Icons.emoji_events_outlined),
-    _Punkt('Dostawać powiadomienia i alerty',
-        'Ważne komunikaty i nowe utrudnienia wpadają do powiadomień i na tablicę alertów, '
-            'więc nic cię nie ominie.',
-        Icons.notifications_none),
-    _Punkt('Rozkład jazdy (dane ZTP Kraków)',
-        'Pole „Rozkład jazdy” na ekranie Start: wybierasz tramwaj albo autobus, numer linii i przystanek. '
-            'Widzisz trasę na mapie (wybrany przystanek jest podświetlony), możesz zmienić kierunek '
-            'jednym przyciskiem, a pod spodem masz najbliższe odjazdy („za 5 min”) i cały rozkład na dziś. '
-            'Możesz też wybrać dowolny dzień i godzinę albo otworzyć pełną tabliczkę przystankową '
-            '(dni robocze, soboty, niedziele). Dane to oficjalny rozkład GTFS z gtfs.ztp.krakow.pl, '
-            'odświeżany raz na dobę.',
-        Icons.tram),
-    _Punkt('Pojazdy na żywo',
-        'Na mapie widać wszystkie tramwaje i autobusy ZTP: pozycje co 4 sekundy, a między nimi pojazdy '
-            'jadą płynnie wzdłuż trasy. Opóźnienie liczone według przystanków, z pozycji GPS. Z daleka to kropki, '
-            'po przybliżeniu numer linii. Opóźnione mają inny kolor i ikonę zegara (bursztyn 3–9 min, '
-            'czerwień 10+ min) oraz „+X”. Pojazdy bez GPS też są – pozycja liczona z rozkładu i opóźnienia '
-            '(przerywana ramka). Pozycje są przyciągane do trasy, więc pojazdy nie uciekają na boki. '
-            'Stuknij pojazd, żeby zobaczyć jego trasę i opóźnienie – odcinek już przejechany jest wyblakły '
-            'w białe paski, pozostały w pełnym kolorze. Na górze mapy wybierasz: Wszystko / Pojazdy / '
-            'Utrudnienia. Po przybliżeniu widać przystanki – stuknięcie pokazuje najbliższe odjazdy wszystkich '
-            'linii. Jak zgodzisz się na lokalizację, mapa sama przybliża się na Twoją okolicę.',
-        Icons.directions_bus_outlined),
-    _Punkt('Ekran główny',
-        'Po zalogowaniu od razu widzisz najważniejsze rzeczy: ile jest teraz utrudnień '
-            'i szybkie skróty do najczęściej używanych funkcji.',
-        Icons.home_outlined),
-  ]),
+// MARK: - Dolny pasek (makieta)
+
+class _ElementPaska {
+  const _ElementPaska(this.tytul, this.ikona, this.opis, {this.plus = false});
+  final String tytul;
+  final IconData ikona;
+  final String opis;
+  final bool plus;
+}
+
+const _pasek = [
+  _ElementPaska('Start', Icons.home,
+      'Ekran główny: ile jest teraz utrudnień w Krakowie, pole „Rozkład jazdy” i kafelki „Na skróty”.'),
+  _ElementPaska('Mapa', Icons.map,
+      'Mapa Krakowa: utrudnienia (pinezki) i tramwaje oraz autobusy ZTP na żywo. Kliknij pojazd albo przystanek.'),
+  _ElementPaska('Nowe', Icons.add,
+      'Plusik = NOWE ZGŁOSZENIE. Otwiera formularz: rodzaj utrudnienia, linia, miejsce na mapie i opis. '
+          'Dostępny po zalogowaniu (gość widzi go wyszarzonego).',
+      plus: true),
+  _ElementPaska('Alerty', Icons.view_list,
+      'Tablica alertów: lista zgłoszeń z filtrem Aktywne / Wszystkie. Kliknij zgłoszenie, żeby je ocenić.'),
+  _ElementPaska('Konto', Icons.person,
+      'Moje konto: dane, moje zgłoszenia, aktywność, reputacja, osiągnięcia z paskiem postępu i wylogowanie.'),
+];
+
+// MARK: - Treść zakładek
+
+const _zakladki = [
+  _Zakladka(
+    'Przewodnik',
+    Icons.explore_outlined,
+    'Pierwszy raz tutaj? Najedź myszką na element, żeby zobaczyć, co robi i jak go użyć '
+        '(na telefonie – stuknij).',
+    [
+      _Punkt('Ekran startowy', 'Pierwszy ekran z logo i trzema przyciskami.', Icons.login,
+          kroki: [
+            '„Zaloguj się” – login albo e-mail i hasło.',
+            '„Załóż konto” – e-mail, login i hasło (dwa razy).',
+            '„Przeglądaj bez logowania” – wchodzisz jako Pasażer: rozkład, mapa i alerty bez konta.',
+          ],
+          wskazowka: 'Konta testowe: kierowca / Kierowca123 albo zglaszajacy / Zglaszajacy123.'),
+      _Punkt('Plusik „+” – nowe zgłoszenie',
+          'Duży, pomarańczowy przycisk na środku dolnego paska. Tym dodajesz utrudnienie.', Icons.add_circle,
+          kroki: [
+            'Kliknij „+” na dolnym pasku (albo kafelek „Nowe zgłoszenie” na Starcie, albo „+” w rogu Alertów).',
+            'Wybierz rodzaj utrudnienia: Awaria, Wypadek, Opóźnienie albo Objazd.',
+            'Wpisz numer linii, np. 52.',
+            'Kliknij na mapie miejsce utrudnienia albo „Użyj mojej lokalizacji”.',
+            'Opcjonalnie: przystanek / ulica i krótki opis „Co się dzieje?”.',
+            'Zatwierdź przyciskiem „Dodaj” w prawym górnym rogu.',
+          ],
+          wskazowka: 'Plusik działa po zalogowaniu. Gość (Pasażer) może tylko przeglądać.'),
+      _Punkt('Start – ekran główny', 'Pierwsza zakładka po zalogowaniu.', Icons.home_outlined,
+          kroki: [
+            'Karta „TERAZ W KRAKOWIE” – ile utrudnień jest aktywnych w tej chwili.',
+            'Pole „Rozkład jazdy” – otwiera rozkład ZTP.',
+            '„Na skróty” – Tablica alertów i Nowe zgłoszenie jednym kliknięciem.',
+          ]),
+      _Punkt('Rozkład jazdy', 'Oficjalny rozkład ZTP Kraków dla każdej linii i przystanku.', Icons.schedule,
+          kroki: [
+            'Wybierz Tramwaje albo Autobusy, potem numer linii.',
+            'Wybierz przystanek – na mapie zobaczysz trasę z podświetlonym przystankiem.',
+            'Przycisk „Kierunek” zamienia kierunek jazdy.',
+            '„Kiedy jedziesz?” – „Teraz” albo dowolna data i godzina.',
+            '„Pełna tabliczka przystankowa” – dni robocze, soboty i niedziele.',
+          ]),
+      _Punkt('Mapa', 'Utrudnienia i pojazdy na żywo na mapie Krakowa.', Icons.map_outlined,
+          kroki: [
+            'Na górze wybierz, co widać: Wszystko / Pojazdy / Utrudnienia.',
+            'Kliknij pojazd – zobaczysz jego trasę, kierunek i opóźnienie.',
+            'Przybliż mapę – pojawią się przystanki; kliknięcie pokazuje najbliższe odjazdy.',
+            'Kliknij pinezkę utrudnienia – otworzą się szczegóły zgłoszenia.',
+            'Przycisk warstw: tylko tramwaje, tylko autobusy albo „Odśwież”.',
+            'Przyciski + / − przybliżają i oddalają (działa też kółko myszy i touchpad).',
+          ],
+          wskazowka: 'Kolory pojazdów: zwykły = na czas, bursztyn = 3–9 min, czerwień = 10+ min opóźnienia.'),
+      _Punkt('Alerty – tablica zgłoszeń', 'Lista wszystkich zgłoszonych utrudnień.', Icons.view_list_outlined,
+          kroki: [
+            'Filtr na górze: Aktywne albo Wszystkie (także wygasłe).',
+            'Kliknij zgłoszenie, żeby zobaczyć szczegóły i miejsce na mapie.',
+            '„+” w prawym górnym rogu dodaje nowe zgłoszenie.',
+          ]),
+      _Punkt('Szczegóły zgłoszenia i głosowanie', 'Tu oceniasz, czy zgłoszenie jest prawdziwe.',
+          Icons.thumbs_up_down_outlined,
+          kroki: [
+            'Otwórz zgłoszenie z Alertów albo z mapy.',
+            '„Potwierdzam” – utrudnienie naprawdę jest.',
+            '„Podważam” – to nieprawda albo już nieaktualne.',
+          ],
+          wskazowka: 'Głos kierowcy liczy się ×3, eksperta ×2. Potwierdzone zgłoszenia podnoszą reputację autora.'),
+      _Punkt('Konto', 'Ostatnia zakładka dolnego paska.', Icons.person_outline,
+          kroki: [
+            'Kliknij sekcję (Dane konta, Moje zgłoszenia, Aktywność, Osiągnięcia), żeby ją rozwinąć.',
+            'W Osiągnięciach widać pasek postępu i nagrody – wszystkie = status Eksperta.',
+            'Na dole: „Wyloguj się”.',
+          ]),
+    ],
+  ),
+  _Zakladka(
+    'Funkcje',
+    Icons.auto_awesome_outlined,
+    'Co można robić w aplikacji. Najedź na funkcję, żeby zobaczyć więcej.',
+    [
+      _Punkt(
+          'Dodawać zgłoszenia',
+          'Coś się stało? Wybierasz typ (awaria, wypadek, opóźnienie, objazd), '
+              'zaznaczasz miejsce na mapie, dopisujesz parę słów i gotowe.',
+          Icons.add_circle_outline,
+          kroki: ['Plusik „+” na dolnym pasku → formularz → „Dodaj”.']),
+      _Punkt('Przeglądać mapę',
+          'Wszystkie aktywne utrudnienia widać na mapie Krakowa, więc od razu wiesz, gdzie jest problem.',
+          Icons.map_outlined,
+          kroki: ['Zakładka „Mapa” → u góry „Utrudnienia” → kliknij pinezkę.']),
+      _Punkt(
+          'Głosować',
+          'Potwierdzasz zgłoszenie („tak, stoi”) albo je podważasz („nieprawda, już jeździ”). '
+              'Dzięki temu bzdury szybko odpadają, a prawdziwe zgłoszenia są wyżej.',
+          Icons.thumbs_up_down_outlined,
+          kroki: ['Alerty → zgłoszenie → „Potwierdzam” albo „Podważam”.']),
+      _Punkt('Zbierać reputację',
+          'Twoje zgłoszenia są potwierdzane przez innych? Rośnie ci reputacja. Wrzucasz fejki? No to spada.',
+          Icons.trending_up,
+          kroki: ['Reputację widać w „Konto” → „Aktywność”.']),
+      _Punkt(
+          'Zdobywać osiągnięcia',
+          'Pierwsze zgłoszenie, pięć zgłoszeń, aktywne głosowanie, bycie zaufanym… '
+              'Zbierzesz wszystko, to zostajesz Ekspertem.',
+          Icons.emoji_events_outlined,
+          kroki: ['„Konto” → „Osiągnięcia” – pasek postępu i nagrody.']),
+      _Punkt(
+          'Rozkład jazdy (dane ZTP Kraków)',
+          'Trasa linii na mapie, najbliższe odjazdy („za 5 min”), cały rozkład na dziś, dowolny dzień '
+              'i godzina oraz pełna tabliczka przystankowa. Dane: oficjalny GTFS z gtfs.ztp.krakow.pl, '
+              'odświeżany raz na dobę.',
+          Icons.tram,
+          kroki: ['„Start” → pole „Rozkład jazdy” (gość: „Rozkład jazdy” w menu).']),
+      _Punkt(
+          'Pojazdy na żywo',
+          'Wszystkie tramwaje i autobusy ZTP: pozycje co 4 sekundy, a między nimi pojazdy jadą płynnie '
+              'wzdłuż trasy. Opóźnienie liczone według przystanków z pozycji GPS. Pojazdy bez GPS też są '
+              '(pozycja szacowana z rozkładu). Pojazd na pętli nie dostaje fałszywego opóźnienia.',
+          Icons.directions_bus_outlined,
+          kroki: [
+            '„Mapa” → u góry „Pojazdy”.',
+            'Kliknij pojazd: przejechana część trasy jest wyblakła, pozostała w pełnym kolorze.',
+          ]),
+      _Punkt('Ekran główny',
+          'Po zalogowaniu od razu widzisz najważniejsze rzeczy: ile jest teraz utrudnień '
+              'i szybkie skróty do najczęściej używanych funkcji.',
+          Icons.home_outlined),
+    ],
+  ),
+  _Zakladka(
+    'Role',
+    Icons.groups_outlined,
+    'Kto może z tego korzystać i co może zrobić.',
+    [
+      _Punkt('Pasażer',
+          'Wchodzisz bez konta („Przeglądaj bez logowania”) i masz menu z rozkładem jazdy, '
+              'mapą pojazdów na żywo i tablicą alertów.',
+          Icons.directions_walk,
+          kroki: ['Może: przeglądać rozkład, mapę i alerty.', 'Nie może: dodawać zgłoszeń ani głosować.']),
+      _Punkt('Zgłaszający', 'Zakładasz konto i możesz dodawać zgłoszenia, głosować i komentować.', Icons.campaign,
+          kroki: ['Głos liczy się ×1.'], wskazowka: 'Konto testowe: zglaszajacy / Zglaszajacy123.'),
+      _Punkt(
+          'Kierowca',
+          'Zweryfikowane konto kierowcy. Oni wiedzą najlepiej, co jest na trasie, '
+              'więc ich głos liczy się za trzech.',
+          Icons.directions_bus,
+          kroki: ['Głos liczy się ×3.'],
+          wskazowka: 'Konto testowe: kierowca / Kierowca123.'),
+      _Punkt('Ekspert',
+          'Jak zdobędziesz wszystkie osiągnięcia, dostajesz ten status, a twój głos liczy się podwójnie.',
+          Icons.workspace_premium,
+          kroki: ['Głos liczy się ×2.']),
+    ],
+  ),
 ];
 
 const _zakonczenie = 'Tyle. Wchodzisz, patrzysz, zgłaszasz, głosujesz.\n'
     'Im więcej osób korzysta, tym lepiej działa. Miłego testowania!';
 
+/// Kolory opisu: jasny tekst na granatowym tle (panel obok telefonu) albo kolory motywu.
+class _Paleta {
+  _Paleta(BuildContext context, bool jasny)
+      : glowny = jasny ? Colors.white : Theme.of(context).colorScheme.onSurface,
+        drugi = jasny ? Colors.white70 : Theme.of(context).colorScheme.onSurfaceVariant,
+        tloPodswietlenia = jasny ? Colors.white.withValues(alpha: 0.10) : _akcent.withValues(alpha: 0.08),
+        tloKarty = jasny ? Colors.white.withValues(alpha: 0.04) : Theme.of(context).colorScheme.surfaceContainerLow;
+
+  final Color glowny;
+  final Color drugi;
+  final Color tloPodswietlenia;
+  final Color tloKarty;
+}
+
 /// Treść opisu. [jasnyTekst] = biały tekst na granatowym tle (panel obok telefonu).
-class OpisAplikacji extends StatelessWidget {
+class OpisAplikacji extends StatefulWidget {
   const OpisAplikacji({super.key, this.jasnyTekst = false, this.pokazTytul = true});
 
   final bool jasnyTekst;
   final bool pokazTytul;
 
   @override
+  State<OpisAplikacji> createState() => _OpisAplikacjiState();
+}
+
+class _OpisAplikacjiState extends State<OpisAplikacji> {
+  int _zakladka = 0;
+
+  @override
   Widget build(BuildContext context) {
-    final motyw = Theme.of(context);
-    final glowny = jasnyTekst ? Colors.white : motyw.colorScheme.onSurface;
-    final drugi = jasnyTekst ? Colors.white70 : motyw.colorScheme.onSurfaceVariant;
-    const akcent = Color(0xFFE0705A); // cegła Mariackiego
+    final kolory = _Paleta(context, widget.jasnyTekst);
+    final z = _zakladki[_zakladka];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (pokazTytul) ...[
+        if (widget.pokazTytul) ...[
           Text('Kraków na Trasie',
-              style: TextStyle(
-                  fontSize: 34, fontWeight: FontWeight.w800, color: glowny, height: 1.1)),
+              style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800, color: kolory.glowny, height: 1.1)),
           const SizedBox(height: 6),
           Container(
               width: 56,
               height: 4,
-              decoration:
-                  BoxDecoration(color: akcent, borderRadius: BorderRadius.circular(2))),
+              decoration: BoxDecoration(color: _akcent, borderRadius: BorderRadius.circular(2))),
           const SizedBox(height: 20),
         ],
-        Text(_wstep, style: TextStyle(fontSize: 16, height: 1.5, color: drugi)),
-        for (final s in _sekcje) ...[
-          const SizedBox(height: 28),
-          Text(s.tytul,
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: glowny)),
+        Text(_wstep, style: TextStyle(fontSize: 16, height: 1.5, color: kolory.drugi)),
+        const SizedBox(height: 24),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (var i = 0; i < _zakladki.length; i++)
+              _PrzyciskZakladki(
+                zakladka: _zakladki[i],
+                wybrana: i == _zakladka,
+                kolory: kolory,
+                onTap: () => setState(() => _zakladka = i),
+              ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 250),
+          switchInCurve: Curves.easeOut,
+          transitionBuilder: (dziecko, animacja) => FadeTransition(
+            opacity: animacja,
+            child: SlideTransition(
+              position: Tween(begin: const Offset(0, 0.03), end: Offset.zero).animate(animacja),
+              child: dziecko,
+            ),
+          ),
+          layoutBuilder: (biezace, poprzednie) => Stack(
+            alignment: Alignment.topLeft,
+            children: [...poprzednie, if (biezace != null) biezace],
+          ),
+          child: Column(
+            key: ValueKey(_zakladka),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.touch_app_outlined, size: 18, color: _akcent),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(z.wstep,
+                        style: TextStyle(fontSize: 13.5, height: 1.4, color: kolory.drugi, fontStyle: FontStyle.italic)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              if (_zakladka == 0) ...[
+                _MakietaPaska(kolory: kolory),
+                const SizedBox(height: 18),
+              ],
+              for (final p in z.punkty) _KartaPunktu(punkt: p, kolory: kolory),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(_zakonczenie,
+            style: TextStyle(fontSize: 15, height: 1.5, fontStyle: FontStyle.italic, color: kolory.glowny)),
+      ],
+    );
+  }
+}
+
+/// Zakładka u góry opisu – podświetla się po najechaniu.
+class _PrzyciskZakladki extends StatefulWidget {
+  const _PrzyciskZakladki({required this.zakladka, required this.wybrana, required this.kolory, required this.onTap});
+
+  final _Zakladka zakladka;
+  final bool wybrana;
+  final _Paleta kolory;
+  final VoidCallback onTap;
+
+  @override
+  State<_PrzyciskZakladki> createState() => _PrzyciskZakladkiState();
+}
+
+class _PrzyciskZakladkiState extends State<_PrzyciskZakladki> {
+  bool _najechany = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = widget.wybrana;
+    final kolorTekstu = w ? Colors.white : widget.kolory.glowny;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _najechany = true),
+      onExit: (_) => setState(() => _najechany = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: BoxDecoration(
+            color: w ? _akcent : (_najechany ? widget.kolory.tloPodswietlenia : Colors.transparent),
+            borderRadius: BorderRadius.circular(100),
+            border: Border.all(color: w || _najechany ? _akcent : widget.kolory.drugi.withValues(alpha: 0.35)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(widget.zakladka.ikona, size: 16, color: kolorTekstu),
+              const SizedBox(width: 6),
+              Text(widget.zakladka.tytul,
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: kolorTekstu)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Makieta dolnego paska aplikacji: najedź na ikonę (albo stuknij), żeby zobaczyć, do czego służy.
+class _MakietaPaska extends StatefulWidget {
+  const _MakietaPaska({required this.kolory});
+
+  final _Paleta kolory;
+
+  @override
+  State<_MakietaPaska> createState() => _MakietaPaskaState();
+}
+
+class _MakietaPaskaState extends State<_MakietaPaska> {
+  int? _wskazany;
+  int? _przypiety; // na telefonie (bez myszy) – stuknięcie
+
+  @override
+  Widget build(BuildContext context) {
+    final aktywny = _wskazany ?? _przypiety;
+    final kolory = widget.kolory;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
+      decoration: BoxDecoration(
+        color: kolory.tloKarty,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: kolory.drugi.withValues(alpha: 0.2)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Dolny pasek aplikacji (po zalogowaniu)',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: kolory.glowny)),
           const SizedBox(height: 12),
-          for (final p in s.punkty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 14),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (var i = 0; i < _pasek.length; i++)
+                Expanded(
+                  child: MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    onEnter: (_) => setState(() => _wskazany = i),
+                    onExit: (_) => setState(() => _wskazany = null),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => setState(() => _przypiety = _przypiety == i ? null : i),
+                      child: _ikonaPaska(_pasek[i], i == aktywny, kolory),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 200),
+            child: Container(
+              key: ValueKey(aktywny),
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: aktywny == null ? Colors.transparent : kolory.tloPodswietlenia,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: aktywny == null ? kolory.drugi.withValues(alpha: 0.25) : _akcent),
+              ),
+              child: aktywny == null
+                  ? Text('👆 Najedź myszką na ikonę paska (albo ją stuknij), żeby zobaczyć, do czego służy.',
+                      style: TextStyle(fontSize: 13.5, height: 1.4, color: kolory.drugi))
+                  : Text.rich(
+                      TextSpan(children: [
+                        TextSpan(
+                            text: '${_pasek[aktywny].plus ? '„+” ' : '${_pasek[aktywny].tytul} – '}',
+                            style: const TextStyle(fontWeight: FontWeight.w700, color: _akcent)),
+                        TextSpan(text: _pasek[aktywny].opis),
+                      ]),
+                      style: TextStyle(fontSize: 13.5, height: 1.4, color: kolory.glowny),
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _ikonaPaska(_ElementPaska e, bool aktywny, _Paleta kolory) {
+    if (e.plus) {
+      return Center(
+        child: AnimatedScale(
+          scale: aktywny ? 1.15 : 1,
+          duration: const Duration(milliseconds: 160),
+          child: Container(
+            width: 48,
+            height: 48,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: _akcent,
+              boxShadow: [
+                BoxShadow(
+                  color: _akcent.withValues(alpha: aktywny ? 0.6 : 0.3),
+                  blurRadius: aktywny ? 14 : 6,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: const Icon(Icons.add, size: 28, color: Colors.white),
+          ),
+        ),
+      );
+    }
+    final kolor = aktywny ? _akcent : kolory.drugi;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      margin: const EdgeInsets.symmetric(horizontal: 2),
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      decoration: BoxDecoration(
+        color: aktywny ? kolory.tloPodswietlenia : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedScale(
+            scale: aktywny ? 1.2 : 1,
+            duration: const Duration(milliseconds: 160),
+            child: Icon(e.ikona, size: 22, color: kolor),
+          ),
+          const SizedBox(height: 3),
+          Text(e.tytul, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: kolor)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Karta funkcji: po najechaniu podświetla się i rozwija „Jak to zrobić” (na telefonie – po stuknięciu).
+class _KartaPunktu extends StatefulWidget {
+  const _KartaPunktu({required this.punkt, required this.kolory});
+
+  final _Punkt punkt;
+  final _Paleta kolory;
+
+  @override
+  State<_KartaPunktu> createState() => _KartaPunktuState();
+}
+
+class _KartaPunktuState extends State<_KartaPunktu> {
+  bool _najechany = false;
+  bool _przypiety = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.punkt;
+    final kolory = widget.kolory;
+    final rozwijana = p.kroki.isNotEmpty || p.wskazowka != null;
+    final podswietlona = _najechany || _przypiety;
+    final rozwinieta = rozwijana && podswietlona;
+
+    return MouseRegion(
+      cursor: rozwijana ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onEnter: (_) => setState(() => _najechany = true),
+      onExit: (_) => setState(() => _najechany = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: rozwijana ? () => setState(() => _przypiety = !_przypiety) : null,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: podswietlona ? kolory.tloPodswietlenia : Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: podswietlona ? _akcent.withValues(alpha: 0.7) : Colors.transparent),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: podswietlona ? _akcent : _akcent.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(p.ikona, size: 21, color: podswietlona ? Colors.white : _akcent),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(p.tytul,
+                              style: TextStyle(fontWeight: FontWeight.w600, color: kolory.glowny, fontSize: 16)),
+                        ),
+                        if (rozwijana)
+                          AnimatedRotation(
+                            turns: rozwinieta ? 0.5 : 0,
+                            duration: const Duration(milliseconds: 180),
+                            child: Icon(Icons.expand_more,
+                                size: 20, color: podswietlona ? _akcent : kolory.drugi.withValues(alpha: 0.6)),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(p.opis, style: TextStyle(fontSize: 14.5, height: 1.45, color: kolory.drugi)),
+                    AnimatedSize(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOut,
+                      alignment: Alignment.topLeft,
+                      child: rozwinieta ? _szczegoly(p, kolory) : const SizedBox(width: double.infinity),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _szczegoly(_Punkt p, _Paleta kolory) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (p.kroki.isNotEmpty) ...[
+            Text(p.kroki.length > 1 ? 'JAK TO ZROBIĆ' : 'GDZIE TO JEST',
+                style: const TextStyle(
+                    fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1.2, color: _akcent)),
+            const SizedBox(height: 6),
+            for (var i = 0; i < p.kroki.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 20,
+                      height: 20,
+                      margin: const EdgeInsets.only(top: 1),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: _akcent, width: 1.5),
+                      ),
+                      child: Text('${i + 1}',
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _akcent)),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(p.kroki[i],
+                          style: TextStyle(fontSize: 13.5, height: 1.4, color: kolory.glowny)),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+          if (p.wskazowka != null)
+            Container(
+              margin: const EdgeInsets.only(top: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: _akcent.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(p.ikona ?? Icons.circle, size: 22, color: akcent),
-                  const SizedBox(width: 12),
+                  const Icon(Icons.lightbulb_outline, size: 16, color: _akcent),
+                  const SizedBox(width: 6),
                   Expanded(
-                    child: Text.rich(
-                      TextSpan(children: [
-                        if (p.tytul != null)
-                          TextSpan(
-                              text: '${p.tytul}\n',
-                              style: TextStyle(
-                                  fontWeight: FontWeight.w600, color: glowny, fontSize: 16)),
-                        TextSpan(text: p.opis),
-                      ]),
-                      style: TextStyle(fontSize: 14.5, height: 1.45, color: drugi),
-                    ),
+                    child: Text(p.wskazowka!,
+                        style: TextStyle(fontSize: 13, height: 1.4, color: kolory.glowny)),
                   ),
                 ],
               ),
             ),
         ],
-        const SizedBox(height: 16),
-        Text(_zakonczenie,
-            style: TextStyle(
-                fontSize: 15, height: 1.5, fontStyle: FontStyle.italic, color: glowny)),
-      ],
+      ),
     );
   }
 }

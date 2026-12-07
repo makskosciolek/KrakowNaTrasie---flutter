@@ -65,10 +65,9 @@ class BazaZTP {
     return Uri.parse('${Sekrety.supabaseURL}/functions/v1/ztp?plik=$plik');
   }
 
-  static Map<String, String> _naglowki(String plik) {
-    if (!kIsWeb || plik.endsWith('.zip')) return const {};
-    return {'apikey': Sekrety.supabaseKey, 'Authorization': 'Bearer ${Sekrety.supabaseKey}'};
-  }
+  /// Bez dodatkowych nagłówków – wtedy przeglądarka wysyła zwykłe GET bez zapytania wstępnego (CORS preflight).
+  /// Funkcja „ztp” ma wyłączone „Verify JWT” (dane ZTP są publiczne), więc klucz nie jest potrzebny.
+  static Map<String, String> _naglowki(String plik) => const {};
 
   /// ZIP z dysku (jeśli świeży), inaczej z serwera ZTP. Bez internetu – stara kopia.
   static Future<Uint8List> _pobierzZip(RodzajPojazdu rodzaj) async {
@@ -92,9 +91,17 @@ class BazaZTP {
 
   /// Plik z danymi na żywo (zawsze świeży).
   static Future<Uint8List> pobierzNaZywo(String plik) async {
-    final odp = await http
-        .get(_adresPliku(plik), headers: _naglowki(plik))
-        .timeout(const Duration(seconds: 15));
+    final http.Response odp;
+    try {
+      odp = await http.get(_adresPliku(plik), headers: _naglowki(plik)).timeout(const Duration(seconds: 15));
+    } catch (_) {
+      if (kIsWeb) {
+        // Przeglądarka nie podaje szczegółów błędu CORS – to prawie zawsze brak funkcji „ztp” w Supabase.
+        throw const NiepoprawneDane('Pojazdy na żywo: pośrednik danych ZTP (funkcja „ztp” w Supabase) '
+            'nie odpowiada. Wdróż ją według instrukcji w README.');
+      }
+      rethrow;
+    }
     if (odp.statusCode != 200) {
       if (kIsWeb && (odp.statusCode == 404 || odp.statusCode == 401)) {
         throw const NiepoprawneDane(
