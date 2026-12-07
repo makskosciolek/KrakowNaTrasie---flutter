@@ -1,5 +1,6 @@
 // Podgląd w przeglądarce: cała aplikacja wyświetlana w ramce telefonu na środku strony,
 // a na szerokim ekranie obok niej panel z opisem aplikacji (README).
+// Pod opisem przycisk „Feedback” – formularz pojawia się z boku, w miejscu opisu.
 // Na telefonie aplikacja zajmuje cały ekran, a opis otwiera przycisk „O aplikacji”.
 // W .exe bez zmian – aplikacja zajmuje całe okno.
 
@@ -8,6 +9,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
+import 'feedback_view.dart';
 import 'kolory.dart';
 import 'opis_aplikacji.dart';
 import 'stan_aplikacji.dart';
@@ -33,9 +35,40 @@ const _szerokoscZPanelem = 1000.0;
 
 class _RamkaTelefonuState extends State<RamkaTelefonu> {
   bool _pokazOpis = false;
+  bool _pokazFeedback = false;
 
-  void _otworzOpis() => setState(() => _pokazOpis = true);
+  /// Wpisany feedback przeżywa zamknięcie panelu i zmianę rozmiaru okna.
+  final _szkic = SzkicFeedbacku();
+
+  void _otworzOpis() => setState(() {
+        _pokazOpis = true;
+        _pokazFeedback = false;
+      });
   void _zamknijOpis() => setState(() => _pokazOpis = false);
+  void _otworzFeedback() => setState(() {
+        _pokazFeedback = true;
+        _pokazOpis = false;
+      });
+  void _zamknijFeedback() => setState(() => _pokazFeedback = false);
+
+  @override
+  void dispose() {
+    _szkic.dispose();
+    super.dispose();
+  }
+
+  /// Opis aplikacji, a pod nim przycisk „Feedback”.
+  Widget _opisZPrzyciskiem() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Flexible(child: PanelOpisu()),
+        const SizedBox(height: 16),
+        PrzyciskFeedbacku(onPressed: _otworzFeedback),
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -47,13 +80,14 @@ class _RamkaTelefonuState extends State<RamkaTelefonu> {
       final szerokosc = ograniczenia.maxWidth;
 
       // Telefon / wąskie okno → aplikacja na cały ekran,
-      // opis jako osobna strona pod przyciskiem „O aplikacji” (tylko przed zalogowaniem).
+      // opis jako osobna strona pod przyciskiem „O aplikacji” (tylko przed zalogowaniem),
+      // a na dole opisu przycisk „Feedback”.
       if (szerokosc < 600) {
         final niezalogowany = StanScope.of(context).zalogowany == null;
         return Stack(
           children: [
             child,
-            if (niezalogowany && !_pokazOpis)
+            if (niezalogowany && !_pokazOpis && !_pokazFeedback)
               Positioned(
                 top: 0,
                 right: 0,
@@ -64,7 +98,12 @@ class _RamkaTelefonuState extends State<RamkaTelefonu> {
                   ),
                 ),
               ),
-            if (_pokazOpis) Positioned.fill(child: StronaOpisu(zamknij: _zamknijOpis)),
+            if (_pokazOpis)
+              Positioned.fill(
+                child: StronaOpisu(zamknij: _zamknijOpis, otworzFeedback: _otworzFeedback),
+              ),
+            if (_pokazFeedback)
+              Positioned.fill(child: StronaFeedbacku(szkic: _szkic, zamknij: _zamknijFeedback)),
           ],
         );
       }
@@ -91,14 +130,20 @@ class _RamkaTelefonuState extends State<RamkaTelefonu> {
             Padding(
               padding: const EdgeInsets.all(24),
               child: zPanelem
-                  // szeroki ekran: opis po lewej, telefon po prawej
+                  // szeroki ekran: po lewej opis + przycisk „Feedback”
+                  // (albo formularz w tym samym miejscu), po prawej telefon
                   ? Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Flexible(
                           child: ConstrainedBox(
-                            constraints: BoxConstraints(maxHeight: wysokoscTresci * 0.9),
-                            child: const PanelOpisu(),
+                            constraints: BoxConstraints(
+                              maxHeight: wysokoscTresci * 0.9,
+                              maxWidth: 460,
+                            ),
+                            child: _pokazFeedback
+                                ? PanelFeedbacku(szkic: _szkic, zamknij: _zamknijFeedback)
+                                : _opisZPrzyciskiem(),
                           ),
                         ),
                         const SizedBox(width: 56),
@@ -108,7 +153,7 @@ class _RamkaTelefonuState extends State<RamkaTelefonu> {
                   : Center(child: telefon),
             ),
             // średnia szerokość: panel się nie mieści → przycisk w rogu strony
-            if (!zPanelem && !_pokazOpis)
+            if (!zPanelem && !_pokazOpis && !_pokazFeedback)
               Positioned(
                 top: 16,
                 left: 16,
@@ -123,13 +168,29 @@ class _RamkaTelefonuState extends State<RamkaTelefonu> {
                     child: Center(
                       child: GestureDetector(
                         onTap: () {}, // klik w panel nie zamyka
-                        child: const Padding(
-                          padding: EdgeInsets.all(24),
-                          child: PanelOpisu(),
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 460),
+                            child: _opisZPrzyciskiem(),
+                          ),
                         ),
                       ),
                     ),
                   ),
+                ),
+              ),
+            // średnia szerokość: formularz wysuwany z lewej, telefon dalej widać obok
+            if (!zPanelem && _pokazFeedback)
+              Positioned(
+                top: 16,
+                bottom: 16,
+                left: 16,
+                width: (szerokosc - 32).clamp(0, 380).toDouble(),
+                child: PanelFeedbacku(
+                  szkic: _szkic,
+                  zamknij: _zamknijFeedback,
+                  nieprzezroczysty: true,
                 ),
               ),
           ],

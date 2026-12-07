@@ -8,6 +8,7 @@
 
 import 'package:flutter/material.dart';
 
+import 'feedback_view.dart';
 import 'podpowiedzi.dart';
 
 class _Punkt {
@@ -767,9 +768,12 @@ class PanelOpisu extends StatelessWidget {
 
 /// Pełnoekranowa strona „O aplikacji” (wąski ekran / telefon).
 class StronaOpisu extends StatelessWidget {
-  const StronaOpisu({super.key, required this.zamknij});
+  const StronaOpisu({super.key, required this.zamknij, this.otworzFeedback});
 
   final VoidCallback zamknij;
+
+  /// Gdy podane – pod opisem przycisk „Feedback”.
+  final VoidCallback? otworzFeedback;
 
   @override
   Widget build(BuildContext context) {
@@ -778,11 +782,20 @@ class StronaOpisu extends StatelessWidget {
         title: const Text('O aplikacji'),
         leading: IconButton(icon: const Icon(Icons.close), onPressed: zamknij),
       ),
-      body: const SafeArea(
+      body: SafeArea(
         top: false,
         child: SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(20, 16, 20, 32),
-          child: OpisAplikacji(),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const OpisAplikacji(),
+              if (otworzFeedback != null) ...[
+                const SizedBox(height: 24),
+                PrzyciskFeedbacku(onPressed: otworzFeedback!),
+              ],
+            ],
+          ),
         ),
       ),
     );

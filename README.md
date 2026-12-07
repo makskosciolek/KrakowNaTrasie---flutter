@@ -82,6 +82,16 @@ Ta sama aplikacja działa w przeglądarce – Windows niczego nie blokuje.
 - **Bez Pages:** pobierz `KrakowNaTrasie-Web.zip` z Releases (wydania `web-…`), rozpakuj
   i przeciągnij folder na <https://app.netlify.com/drop> – dostaniesz link do udostępnienia.
 
+### Feedback od testerów (wersja WWW)
+
+Pod opisem aplikacji (obok telefonu) jest przycisk **Feedback** – formularz pojawia się z boku, w miejscu opisu
+(na telefonie – na dole strony „O aplikacji”). Tester wybiera typ (**UI / Bug / Pomysł / Inny**),
+wpisuje nazwę w skrócie i opis, opcjonalnie dodaje zdjęcie.
+
+Przed pierwszym użyciem uruchom w Supabase (*SQL Editor*) skrypt `sql/04_feedback.sql` –
+tworzy tabelę `feedback` (aplikacja może tylko dopisywać) i bucket `feedback` na zdjęcia.
+Odczyt: *Table Editor → feedback* (kolumna `zdjecie_url` to link do zdjęcia).
+
 Konta testowe (z `sql/03_konta_testowe.sql`):
 
 | Login | Hasło | Rola |

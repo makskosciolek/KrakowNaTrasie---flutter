@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../model/enumy.dart';
+import '../model/feedback.dart';
 import '../model/osiagniecia.dart';
 import '../model/powiadomienie.dart';
 import '../model/uzytkownicy.dart';
@@ -599,4 +602,52 @@ String komunikatBledu(Object error) {
     return 'Brak połączenia z internetem.';
   }
   return 'Błąd: ${_opisBledu(error)}';
+}
+
+// MARK: - Feedback (formularz obok telefonu w wersji WWW)
+// tabela feedback + bucket „feedback” w Storage (skrypt sql/04_feedback.sql)
+
+class BazaFeedbacku {
+  static const _bucket = 'feedback';
+
+  /// Zapisuje feedback. Zdjęcie (opcjonalne) idzie najpierw do Storage,
+  /// a do tabeli trafia jego publiczny adres.
+  static Future<void> wyslij({
+    required TypFeedbacku typ,
+    required String nazwa,
+    required String opis,
+    Uint8List? zdjecie,
+    String? typZdjecia,
+    String? login,
+    String? platforma,
+  }) async {
+    String? zdjecieUrl;
+    if (zdjecie != null) {
+      final typPliku = typZdjecia ?? 'image/jpeg';
+      final rozszerzenie = switch (typPliku) {
+        'image/png' => 'png',
+        'image/webp' => 'webp',
+        'image/gif' => 'gif',
+        _ => 'jpg',
+      };
+      final sciezka = '${DateTime.now().toUtc().millisecondsSinceEpoch}_'
+          '${Random().nextInt(1000000).toString().padLeft(6, '0')}.$rozszerzenie';
+      await supabase.storage.from(_bucket).uploadBinary(
+            sciezka,
+            zdjecie,
+            fileOptions: FileOptions(contentType: typPliku),
+          );
+      zdjecieUrl = supabase.storage.from(_bucket).getPublicUrl(sciezka);
+    }
+
+    // bez .select() – tabela nie pozwala czytać (tylko dopisywać)
+    await supabase.from('feedback').insert({
+      'typ': typ.rawValue,
+      'nazwa': nazwa,
+      'opis': opis,
+      'zdjecie_url': zdjecieUrl,
+      'login': login,
+      'platforma': platforma,
+    });
+  }
 }
