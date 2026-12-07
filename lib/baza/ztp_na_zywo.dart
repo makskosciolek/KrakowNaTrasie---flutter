@@ -14,27 +14,54 @@ import '../model/rozklad_jazdy.dart';
 import 'ztp.dart';
 
 class BazaZTPNaZywo {
+  /// Prognozy (opóźnienia) pobieramy rzadziej niż pozycje: plik jest ~10× większy (~0,7 MB),
+  /// a opóźnienia zmieniają się wolno. Pozycje – przy każdym wywołaniu (ZTP generuje je co ~4 s).
+  static const prognozyCoIleSekund = 60;
+
+  /// Ostatnie prognozy (po rodzaju) i kiedy je pobrano.
+  static final Map<RodzajPojazdu, ({DateTime czas, List<PrognozaRT> prognozy})> _zapamietanePrognozy = {};
+
   /// Wszystkie pojazdy danego rodzaju: z GPS + szacowane (bez przyciągania do trasy – to robi ekran).
   static Future<List<Pojazd>> pojazdy(RodzajPojazdu rodzaj) async {
     final rozklad = await BazaZTP.rozklad(rodzaj);
-    final wyniki = await Future.wait([
+    final wyniki = await Future.wait<Object>([
       BazaZTP.pobierzNaZywo('VehiclePositions_${rodzaj.literaPliku}.pb'),
-      BazaZTP.pobierzNaZywo('TripUpdates_${rodzaj.literaPliku}.pb'),
+      _prognozy(rodzaj),
     ]);
-    return _zlozPojazdy(rodzaj, rozklad, wyniki[0], wyniki[1], DateTime.now());
+    final pozycje = GtfsRT.pozycje(wyniki[0] as Uint8List);
+    return polacz(rodzaj, rozklad, pozycje, wyniki[1] as List<PrognozaRT>, DateTime.now());
   }
 
-  static List<Pojazd> _zlozPojazdy(
-      RodzajPojazdu rodzaj, RozkladZTP rozklad, Uint8List pozycje, Uint8List prognozy, DateTime teraz) {
+  /// Prognozy z pamięci, jeśli mają < 60 s; inaczej świeże z ZTP. Gdy pobranie się nie uda,
+  /// stare (do 5 min) są lepsze niż brak – pozycje i tak pokażemy.
+  static Future<List<PrognozaRT>> _prognozy(RodzajPojazdu rodzaj) async {
+    final zapamietane = _zapamietanePrognozy[rodzaj];
+    int wiek() => zapamietane == null ? 1000000000 : DateTime.now().difference(zapamietane.czas).inSeconds;
+    if (zapamietane != null && wiek() < prognozyCoIleSekund) return zapamietane.prognozy;
+    try {
+      final dane = await BazaZTP.pobierzNaZywo('TripUpdates_${rodzaj.literaPliku}.pb');
+      final lista = GtfsRT.prognozy(dane);
+      _zapamietanePrognozy[rodzaj] = (czas: DateTime.now(), prognozy: lista);
+      return lista;
+    } catch (_) {
+      if (zapamietane != null && wiek() < 300) return zapamietane.prognozy;
+      rethrow;
+    }
+  }
+
+  /// Łączy pozycje GPS z prognozami ZTP (osobno od pobierania – żeby dało się to przetestować).
+  static List<Pojazd> polacz(RodzajPojazdu rodzaj, RozkladZTP rozklad, List<PozycjaRT> pozycje,
+      List<PrognozaRT> prognozy, DateTime teraz) {
     // 1. Opóźnienia z TripUpdates
     var opoznienia = <String, int>{};
-    for (final t in GtfsRT.prognozy(prognozy)) {
+    for (final t in prognozy) {
       final d = t.opoznienie;
       final stop = t.przystanek, czas = t.przewidywany;
+      final zRozkladu = d == null && stop != null && czas != null ? rozklad.opoznienie(t.kurs, stop, czas) : null;
       if (d != null) {
         opoznienia[t.kurs] = d;
-      } else if (stop != null && czas != null && rozklad.opoznienie(t.kurs, stop, czas) != null) {
-        opoznienia[t.kurs] = rozklad.opoznienie(t.kurs, stop, czas)!;
+      } else if (zRozkladu != null) {
+        opoznienia[t.kurs] = zRozkladu;
       } else {
         opoznienia[t.kurs] = opoznienia[t.kurs] ?? 0; // jedzie, ale bez danych o opóźnieniu
       }
@@ -43,14 +70,17 @@ class BazaZTPNaZywo {
     // Opóźnienie > 2 h to błąd danych (np. pojazd z kursem z innego dnia) – traktujemy jak brak danych.
     opoznienia = Map.fromEntries(opoznienia.entries.where((e) => e.value.abs() <= 2 * 3600));
 
-    // 2. Pojazdy z GPS
+    // 2. Pojazdy z GPS (z poprawką kursu, gdy pojazd zgłasza nie ten kurs – patrz KorektaKursow)
+    final korekty = KorektaKursow(rozklad, pozycje, opoznienia, teraz);
     final wynik = <Pojazd>[];
-    final zGps = <String>{};
-    for (final p in GtfsRT.pozycje(pozycje)) {
-      final kurs = p.kurs;
+    final zGps = <String>{...korekty.zajeteKursy};
+    for (var n = 0; n < pozycje.length; n++) {
+      final p = pozycje[n];
+      final korekta = korekty.wyniki[n];
+      final kurs = korekta.kurs ?? p.kurs;
       final info = kurs == null ? null : rozklad.kurs(kurs);
       if (kurs != null) zGps.add(kurs);
-      wynik.add(Pojazd(
+      final pojazd = Pojazd(
         id: '${rodzaj.literaPliku}-${p.pojazd}',
         linia: info?.numerLinii ?? p.linia ?? '?',
         kierunek: info?.cel ?? '',
@@ -59,12 +89,25 @@ class BazaZTPNaZywo {
         dlugosc: p.dlugosc,
         kurs: kurs,
         kierunekId: info?.kierunekId,
-        opoznienieSekundy: kurs == null ? null : opoznienia[kurs],
         numerTaborowy: p.numerTaborowy,
         aktualizacja: p.czas,
         surowaSzerokosc: p.szerokosc,
         surowaDlugosc: p.dlugosc,
-      ));
+      );
+      switch (korekta.rodzaj) {
+        case RodzajKorekty.bezZmian:
+          pojazd.opoznienieSekundy =
+              korekty.opoznieniaWgPrzystankow[n] ?? (p.kurs == null ? null : opoznienia[p.kurs]);
+        case RodzajKorekty.innyKurs:
+          pojazd.opoznienieSekundy = korekta.opoznienie;
+          pojazd.kursZgloszony = p.kurs;
+        case RodzajKorekty.niepewne:
+          pojazd.opoznienieSekundy = null;
+        case RodzajKorekty.naPetli:
+          pojazd.opoznienieSekundy = null;
+          pojazd.naPetli = true;
+      }
+      wynik.add(pojazd);
     }
 
     // 3. Kursy bez GPS, ale z prognozą ZTP → pozycja szacowana z rozkładu
@@ -90,6 +133,150 @@ class BazaZTPNaZywo {
       ));
     }
     return wynik;
+  }
+}
+
+// MARK: - Korekta kursów
+
+enum RodzajKorekty { bezZmian, innyKurs, niepewne, naPetli }
+
+class WynikKorekty {
+  const WynikKorekty(this.rodzaj, {this.kurs, this.opoznienie});
+
+  static const bezZmian = WynikKorekty(RodzajKorekty.bezZmian);
+  static const niepewne = WynikKorekty(RodzajKorekty.niepewne);
+  static const naPetli = WynikKorekty(RodzajKorekty.naPetli);
+
+  final RodzajKorekty rodzaj;
+
+  /// Dopasowany kurs (tylko innyKurs).
+  final String? kurs;
+  final int? opoznienie;
+}
+
+/// Pojazd czasem zgłasza w GPS nie ten kurs, który faktycznie jedzie – np. poprzedni kurs tej samej linii.
+/// ZTP liczy wtedy opóźnienie względem złego kursu: autobus jadący punktualnie na linii kursującej
+/// co 7 min dostaje „+7 min”. Sprawdzamy więc pozycję GPS względem rozkładu:
+///  • podejrzane jest opóźnienie ≥ 3 min (albo przyspieszenie) oraz dwa pojazdy na jednym kursie,
+///  • szukamy kursu tego samego kierunku, który jest teraz w trasie, nie ma swojego pojazdu z GPS
+///    i według rozkładu powinien być dokładnie tam, gdzie stoi pojazd,
+///  • gdy taki jest – przypisujemy pojazd do niego (opóźnienie liczone z pozycji),
+///  • gdy dwa pojazdy zgłaszają ten sam kurs, a dla „gorszego” nie ma innego kursu – brak danych.
+/// Pojazd stojący na pętli (przy pierwszym albo ostatnim przystanku swojego kursu) czeka na odjazd i często
+/// zgłasza jeszcze poprzedni kurs – nie pokazujemy mu opóźnienia, dopóki nie odjedzie z pętli.
+class KorektaKursow {
+  /// Tyle samo, co Pojazd.progOpoznienia – od tego opóźnienia kurs uznajemy za podejrzany.
+  static const prog = 180;
+
+  /// O tyle (s) dopasowany kurs musi być lepszy niż zgłoszony, żeby go zamienić.
+  static const przewaga = 120;
+
+  /// Wynik dla każdej pozycji (ta sama kolejność co `pozycje`).
+  late final List<WynikKorekty> wyniki;
+
+  /// Opóźnienie według przystanków (z bieżącej pozycji GPS względem rozkładu kursu) – po indeksie pozycji.
+  /// Świeższe niż prognoza ZTP (pozycje co 4 s, prognozy co 60 s), więc to ono jest pokazywane;
+  /// brak (np. objazd, pojazd poza trasą kursu) → opóźnienie z ZTP.
+  final Map<int, int> opoznieniaWgPrzystankow = {};
+
+  /// Kursy, których nie pokazujemy jako „pozycja szacowana”: zgłoszone przez pojazd,
+  /// który przenieśliśmy na inny kurs (jego prognoza pochodzi z tego samego pojazdu).
+  final Set<String> zajeteKursy = {};
+
+  KorektaKursow(RozkladZTP rozklad, List<PozycjaRT> pozycje, Map<String, int> opoznienia, DateTime teraz) {
+    wyniki = List<WynikKorekty>.filled(pozycje.length, WynikKorekty.bezZmian);
+
+    final polnocKursu = <String, DateTime>{};
+    final kursyKierunku = <String, List<String>>{};
+    // zapas 120 min – żeby sprawdzić według przystanków także mocno opóźnione kursy (np. +50 min w korku)
+    for (final k in rozklad.kursyWTrasie(teraz, zapas: 120)) {
+      if (polnocKursu.containsKey(k.kurs)) continue;
+      polnocKursu[k.kurs] = k.polnoc;
+      final kierunek = rozklad.kurs(k.kurs)?.kierunekId;
+      if (kierunek != null) (kursyKierunku[kierunek] ??= []).add(k.kurs);
+    }
+    Wspolrzedna miejsce(PozycjaRT p) => Wspolrzedna(szerokosc: p.szerokosc, dlugosc: p.dlugosc);
+    int? zPozycji(String kurs, PozycjaRT p, int wskazowka) {
+      final polnoc = polnocKursu[kurs];
+      if (polnoc == null) return null;
+      return rozklad.opoznienieZPozycji(kurs, polnoc, teraz, miejsce(p), wskazowka: wskazowka);
+    }
+
+    bool naPetli(int n) => wyniki[n].rodzaj == RodzajKorekty.naPetli;
+
+    // Pojazdy na pętli: bez opóźnienia i bez udziału w dopasowaniu (nie blokują kursów innym pojazdom).
+    for (var n = 0; n < pozycje.length; n++) {
+      final k = pozycje[n].kurs;
+      if (k != null && rozklad.naPetli(k, miejsce(pozycje[n]))) wyniki[n] = WynikKorekty.naPetli;
+    }
+
+    // Pojazdy zgłaszające ten sam kurs: „właściwy” to ten, którego pozycja najlepiej pasuje do prognozy ZTP.
+    final pojazdyKursu = <String, List<int>>{};
+    for (var n = 0; n < pozycje.length; n++) {
+      final k = pozycje[n].kurs;
+      if (k != null && !naPetli(n)) (pojazdyKursu[k] ??= []).add(n);
+    }
+    final nadmiarowe = <int>{};
+    pojazdyKursu.forEach((kurs, lista) {
+      if (lista.length < 2) return;
+      final ztp = opoznienia[kurs] ?? 0;
+      int ocena(int n) {
+        final d = zPozycji(kurs, pozycje[n], ztp);
+        return d == null ? 1000000000 : (d - ztp).abs();
+      }
+
+      var najlepszy = lista.first;
+      for (final n in lista) {
+        if (ocena(n) < ocena(najlepszy)) najlepszy = n;
+      }
+      nadmiarowe.addAll(lista.where((n) => n != najlepszy));
+    });
+
+    // Opóźnienie według przystanków dla zgłoszonego kursu (wskazówka = ZTP, gdy trasa wraca tą samą ulicą).
+    for (var n = 0; n < pozycje.length; n++) {
+      final kurs = pozycje[n].kurs;
+      if (kurs == null || naPetli(n)) continue;
+      final d = zPozycji(kurs, pozycje[n], opoznienia[kurs] ?? 0);
+      if (d != null) opoznieniaWgPrzystankow[n] = d;
+    }
+
+    final przydzielone = <String>{}; // kursy już przydzielone przez korektę
+    for (var n = 0; n < pozycje.length; n++) {
+      if (naPetli(n)) continue;
+      final p = pozycje[n];
+      final kurs = p.kurs;
+      final kierunek = kurs == null ? null : rozklad.kurs(kurs)?.kierunekId;
+      if (kurs == null || kierunek == null) continue;
+      final ztp = opoznieniaWgPrzystankow[n] ?? opoznienia[kurs]; // świeższe według przystanków
+      final duplikat = nadmiarowe.contains(n);
+      if (!duplikat && (ztp ?? 0).abs() < prog) continue;
+
+      // Kandydaci: ten sam kierunek, w trasie, bez własnego pojazdu z GPS, zgodni z prognozą ZTP (jeśli jest).
+      String? najlepszyKurs;
+      int? najlepszeOpoznienie;
+      for (final inny in kursyKierunku[kierunek] ?? const <String>[]) {
+        if (inny == kurs || pojazdyKursu.containsKey(inny) || przydzielone.contains(inny)) continue;
+        final d = zPozycji(inny, p, 0);
+        if (d == null) continue;
+        final prognoza = opoznienia[inny];
+        if (prognoza != null && (prognoza - d).abs() > prog) continue; // ZTP widzi go gdzie indziej
+        if (najlepszeOpoznienie == null || d.abs() < najlepszeOpoznienie.abs()) {
+          najlepszyKurs = inny;
+          najlepszeOpoznienie = d;
+        }
+      }
+
+      if (najlepszyKurs != null &&
+          najlepszeOpoznienie != null &&
+          najlepszeOpoznienie.abs() < prog &&
+          (duplikat || najlepszeOpoznienie.abs() + przewaga <= (ztp ?? 0).abs())) {
+        wyniki[n] = WynikKorekty(RodzajKorekty.innyKurs, kurs: najlepszyKurs, opoznienie: najlepszeOpoznienie);
+        przydzielone.add(najlepszyKurs);
+        zajeteKursy.add(kurs);
+      } else if (duplikat) {
+        wyniki[n] = WynikKorekty.niepewne;
+      }
+    }
   }
 }
 

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'baza/baza.dart';
 import 'baza/sekrety.dart';
 import 'baza/ztp.dart';
 import 'model/rozklad_jazdy.dart';
@@ -27,6 +28,8 @@ Future<void> main() async {
   } catch (e) {
     debugPrint('Nie udało się połączyć z Supabase: $e');
   }
+  // profil z poprzedniego uruchomienia – zalogowany widzi aplikację od razu, bez ekranu logowania
+  await BazaUzytkownikow.przygotujPamiec();
 
   runApp(const MyApp());
 }

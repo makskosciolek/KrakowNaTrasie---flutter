@@ -15,6 +15,18 @@ class StanAplikacji extends ChangeNotifier {
   Uzytkownik? _zalogowany;
   List<Powiadomienie> _powiadomienia = [];
 
+  /// true, dopóki przy starcie sprawdzamy zapisaną sesję, a nie mamy profilu z urządzenia –
+  /// ekran startowy pokazuje wtedy samo logo zamiast przycisków logowania (żeby nie mignęły).
+  bool _sprawdzanieSesji = false;
+  bool get sprawdzanieSesji => _sprawdzanieSesji;
+
+  StanAplikacji() {
+    // Sesja z poprzedniego uruchomienia → od razu zalogowany (profil z urządzenia), świeży pobierze przywrocSesje().
+    final zapamietany = BazaUzytkownikow.zapamietanyProfil();
+    _zalogowany = zapamietany;
+    _sprawdzanieSesji = zapamietany == null && BazaUzytkownikow.maZapisanaSesje;
+  }
+
   Uzytkownik? get zalogowany => _zalogowany;
   set zalogowany(Uzytkownik? u) {
     _zalogowany = u;
@@ -82,9 +94,26 @@ class StanAplikacji extends ChangeNotifier {
   }
 
   /// Wywoływane przy starcie aplikacji – nie trzeba logować się za każdym razem.
+  /// Bez internetu zostajemy zalogowani na profilu z urządzenia; wylogowuje tylko wygasła sesja.
   Future<void> przywrocSesje() async {
-    zalogowany = await BazaUzytkownikow.przywrocSesje();
-    await odswiezPowiadomienia();
+    try {
+      final r = await BazaUzytkownikow.przywrocSesje();
+      switch (r.wynik) {
+        case WynikSesji.zalogowany:
+          _zalogowany = r.uzytkownik;
+          _sprawdzanieSesji = false;
+          notifyListeners();
+          await odswiezPowiadomienia();
+        case WynikSesji.brakSesji:
+          _zalogowany = null;
+          _powiadomienia = [];
+        case WynikSesji.bladSieci:
+          break;
+      }
+    } finally {
+      _sprawdzanieSesji = false;
+      notifyListeners();
+    }
   }
 
   /// Świeży profil z bazy (reputacja, liczby zgłoszeń i głosów → osiągnięcia).

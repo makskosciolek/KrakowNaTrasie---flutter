@@ -10,6 +10,7 @@
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -602,6 +603,57 @@ class RozkladZTP {
       }
     }
     return null;
+  }
+
+  /// Czy pojazd stoi na pętli swojego kursu: nie dalej niż `prog` metrów od pierwszego albo ostatniego przystanku.
+  /// Na pętli autobus czeka na odjazd i często zgłasza jeszcze poprzedni kurs – opóźnienie byłoby fałszywe.
+  bool naPetli(String tripId, Wspolrzedna polozenie, {double prog = 200}) {
+    final i = _indeksKursu[tripId];
+    if (i == null || _planKursu[i].isEmpty) return false;
+    final kx = 111320 * math.cos(polozenie.szerokosc * math.pi / 180), ky = 110540.0; // metry na stopień
+    for (final x in [_planKursu[i].first, _planKursu[i].last]) {
+      final s = _polozeniaPrzystankow[_planPrzystanek(x)];
+      final dx = (s.dlugosc - polozenie.dlugosc) * kx, dy = (s.szerokosc - polozenie.szerokosc) * ky;
+      if (math.sqrt(dx * dx + dy * dy) <= prog) return true;
+    }
+    return false;
+  }
+
+  /// Opóźnienie policzone z pozycji GPS: o ile sekund później niż w rozkładzie kurs jest w tym miejscu.
+  /// Pozycję rzutujemy na łamaną przystanków kursu, a czas rozkładowy w punkcie rzutu interpolujemy.
+  /// Gdy trasa przechodzi tą samą ulicą kilka razy, wybieramy wynik najbliższy `wskazowce`.
+  /// null – pozycja dalej niż `prog` metrów od trasy kursu (to nie może być ten kurs).
+  int? opoznienieZPozycji(String tripId, DateTime polnoc, DateTime teraz, Wspolrzedna polozenie,
+      {int wskazowka = 0, double prog = 400}) {
+    final i = _indeksKursu[tripId];
+    if (i == null) return null;
+    final plan = [for (final x in _planKursu[i]) if (_planMinuty(x) >= 0) x];
+    if (plan.length < 2) return null;
+    final kx = 111320 * math.cos(polozenie.szerokosc * math.pi / 180), ky = 110540.0; // metry na stopień
+    final sekundyOdPolnocy = teraz.difference(polnoc).inMilliseconds / 1000;
+
+    final trafienia = <({double odleglosc, int opoznienie})>[];
+    for (var j = 1; j < plan.length; j++) {
+      final a = _polozeniaPrzystankow[_planPrzystanek(plan[j - 1])];
+      final b = _polozeniaPrzystankow[_planPrzystanek(plan[j])];
+      final ax = (a.dlugosc - polozenie.dlugosc) * kx, ay = (a.szerokosc - polozenie.szerokosc) * ky;
+      final dx = (b.dlugosc - a.dlugosc) * kx, dy = (b.szerokosc - a.szerokosc) * ky;
+      final u = (-(ax * dx + ay * dy) / math.max(dx * dx + dy * dy, 1e-9)).clamp(0.0, 1.0).toDouble();
+      final ex = ax + u * dx, ey = ay + u * dy;
+      final odleglosc = math.sqrt(ex * ex + ey * ey);
+      if (odleglosc > prog) continue;
+      final m0 = _planMinuty(plan[j - 1]), m1 = _planMinuty(plan[j]);
+      final minuty = m0 + u * (m1 - m0);
+      trafienia.add((odleglosc: odleglosc, opoznienie: (sekundyOdPolnocy - minuty * 60).toInt()));
+    }
+    if (trafienia.isEmpty) return null;
+    final najblizsza = trafienia.map((t) => t.odleglosc).reduce(math.min);
+    int? wynik;
+    for (final t in trafienia) {
+      if (t.odleglosc > najblizsza + 100) continue;
+      if (wynik == null || (t.opoznienie - wskazowka).abs() < (wynik - wskazowka).abs()) wynik = t.opoznienie;
+    }
+    return wynik;
   }
 
   /// Numery linii zatrzymujących się na słupku (bez powtórzeń, w kolejności rozkładowej).

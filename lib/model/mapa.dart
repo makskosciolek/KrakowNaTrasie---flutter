@@ -23,6 +23,8 @@ class Pojazd {
     this.postepMetry,
     this.odTrasyMetry,
     this.szacowany = false,
+    this.kursZgloszony,
+    this.naPetli = false,
   });
 
   final String id;
@@ -59,6 +61,12 @@ class Pojazd {
   /// true = pojazd nie wysyła GPS, pozycja policzona z rozkładu i opóźnienia.
   bool szacowany;
 
+  /// trip_id zgłoszony przez pojazd, gdy po położeniu GPS dopasowaliśmy mu inny kurs (null = bez zmian).
+  String? kursZgloszony;
+
+  /// true = pojazd stoi na pętli (czeka na odjazd) – opóźnienie pokażemy dopiero po odjeździe.
+  bool naPetli;
+
   /// Opóźnienie od 3 min w górę uznajemy za „opóźniony”.
   static const progOpoznienia = 180;
 
@@ -87,6 +95,8 @@ class Pojazd {
         postepMetry: postepMetry,
         odTrasyMetry: odTrasyMetry,
         szacowany: szacowany,
+        kursZgloszony: kursZgloszony,
+        naPetli: naPetli,
       );
 
   /// Interpolacja liniowa położenia: postep 0.0 = tu, 1.0 = cel.
@@ -146,6 +156,75 @@ class Polozenie {
 
 typedef PunktGeo = ({double szerokosc, double dlugosc});
 typedef RzutNaTrase = ({double szerokosc, double dlugosc, double postep, double odleglosc});
+
+/// Jeden odczyt GPS pojazdu: kiedy go wysłał i ile metrów wzdłuż trasy przejechał.
+class OdczytGPS {
+  const OdczytGPS({required this.czas, required this.postep});
+
+  final DateTime czas;
+  final double postep;
+}
+
+/// Ruch pojazdu między odczytami GPS. ZTP wysyła pozycję pojazdu mniej więcej co 10 s i dociera ona do nas
+/// z opóźnieniem 6–16 s, a mapa przesuwa znacznik co sekundę: od ostatniego odczytu, z prędkością średnią
+/// z ostatnich 45 s. Parametry dobrane na nagraniu danych ZTP na żywo: średnio 47 m od autobusu
+/// zamiast 79 m przy dawnym odświeżaniu co 10 s. Wszystko w metrach wzdłuż trasy (TrasaGeo.postep).
+class RuchPojazdu {
+  /// Z ilu ostatnich sekund odczytów liczymy prędkość (średnia uwzględnia postoje na światłach i przystankach).
+  static const oknoPredkosci = 45.0;
+
+  /// Przesuwamy ostrożniej niż średnia prędkość – autobus często hamuje (lepiej zostać trochę z tyłu niż się cofać).
+  static const wspolczynnik = 0.7;
+
+  /// Najdalej tyle sekund po wysłaniu ostatniego odczytu GPS przesuwamy pojazd – potem czeka na nowy odczyt.
+  static const maksPrzewidywanie = 25.0;
+
+  /// Prędkość powyżej tej (m/s, ~90 km/h) to skok GPS, a nie jazda.
+  static const maksPredkosc = 25.0;
+
+  static double _sekundy(DateTime a, DateTime b) => a.difference(b).inMilliseconds / 1000;
+
+  /// Średnia prędkość (m/s) z odczytów z ostatnich 45 s (gdy jest tylko jeden – z dwóch ostatnich).
+  /// Cofanie (szum GPS) i skoki GPS = 0.
+  static double predkosc(List<OdczytGPS> odczyty) {
+    if (odczyty.length < 2) return 0;
+    final ostatni = odczyty.last;
+    final wOknie = odczyty.where((o) => _sekundy(ostatni.czas, o.czas) <= oknoPredkosci).toList();
+    final pierwszy = wOknie.length >= 2 ? wOknie.first : odczyty[odczyty.length - 2];
+    final dt = _sekundy(ostatni.czas, pierwszy.czas);
+    if (dt <= 0) return 0;
+    final v = (ostatni.postep - pierwszy.postep) / dt;
+    return v > 0 && v <= maksPredkosc ? v : 0;
+  }
+
+  /// Odczyty, które warto trzymać: z okna prędkości, ale zawsze co najmniej dwa ostatnie.
+  static List<OdczytGPS> przytnij(List<OdczytGPS> odczyty) {
+    if (odczyty.isEmpty) return const [];
+    final ostatni = odczyty.last;
+    final wOknie = odczyty.where((o) => _sekundy(ostatni.czas, o.czas) <= oknoPredkosci).toList();
+    return wOknie.length >= 2 ? wOknie : odczyty.sublist(math.max(0, odczyty.length - 2));
+  }
+
+  /// Gdzie na trasie powinien być pojazd teraz: ostatni odczyt + 0,7 × prędkość × czas od wysłania (najwyżej 25 s).
+  /// Nie dalej niż do następnego przystanku (tam pojazd i tak się zatrzyma).
+  static double przewidywanyPostep({
+    required double postep,
+    required double predkosc,
+    required double sekundOdOdczytu,
+    required double dlugoscTrasy,
+    List<double> przystanki = const [],
+  }) {
+    var nastepny = dlugoscTrasy;
+    for (final s in przystanki) {
+      if (s > postep + 15) {
+        nastepny = s;
+        break;
+      }
+    }
+    final dt = math.min(math.max(sekundOdOdczytu, 0.0), maksPrzewidywanie);
+    return math.min(math.min(postep + wspolczynnik * predkosc * dt, nastepny), dlugoscTrasy);
+  }
+}
 
 /// Trasa jako łamana w metrach – do rzutowania pozycji GPS na trasę.
 /// Liczymy na płaszczyźnie (w skali miasta krzywizna Ziemi nie ma znaczenia).

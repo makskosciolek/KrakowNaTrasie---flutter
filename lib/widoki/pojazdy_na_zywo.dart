@@ -11,10 +11,34 @@ import '../model/mapa.dart';
 import '../model/rozklad_jazdy.dart';
 import 'kolory.dart';
 
-/// Pojazdy ZTP na żywo dla mapy: odświeżanie co 10 s, przyciąganie do trasy
-/// i płynne przesuwanie wzdłuż trasy (żeby nie „ścinały” zakrętów i nie uciekały na boki).
+/// Pojazdy ZTP na żywo dla mapy: pozycje co 4 s (tak często ZTP generuje plik; z widoku całego miasta co 15 s),
+/// przyciąganie do trasy i ruch co sekundę wzdłuż trasy. Pojazd wysyła GPS mniej więcej co 10 s, więc między
+/// odczytami przesuwamy go ze średnią prędkością z ostatnich odczytów (licząc od chwili wysłania pozycji) – RuchPojazdu.
 class PojazdyNaZywo extends ChangeNotifier {
-  static const coIleSekund = 10;
+  static const coIleSekund = 4;
+
+  /// Z widoku całego miasta przesunięć nie widać – odświeżamy rzadziej, żeby mapa nie przycinała.
+  static const coIleSekundZDaleka = 15;
+
+  /// ~150 m (w stopniach szerokości) – mniejszych przesunięć z widoku całego miasta nie pokazujemy.
+  static const progKropki = 0.00135;
+
+  /// Drobnych korekt wstecz (m) nie pokazujemy – znacznik poczeka, aż pojazd go „dogoni”.
+  static const tolerancjaCofania = 50.0;
+
+  /// Ruch co sekundę tylko przy zbliżeniu albo wybranym pojeździe – z daleka przesunięć i tak nie widać,
+  /// a ~750 kropek przerysowywanych co sekundę niepotrzebnie obciąża mapę. Ustawia MapaView.
+  bool ruchCoSekunde = false;
+
+  /// Widoczny fragment mapy przy zbliżeniu (null = całe miasto). Ruch co sekundę liczymy tylko tu
+  /// i dla wybranego pojazdu. Ustawia MapaView.
+  ObszarMapy? obszar;
+  String? wybranyId;
+
+  /// Kiedy użytkownik ostatnio przesuwał/przybliżał mapę – w trakcie gestu nie podmieniamy pojazdów
+  /// (przerysowanie setek znaczników zacinałoby przesuwanie), zaległą klatkę pokażemy zaraz po nim.
+  DateTime ostatniRuchKamery = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _zaleglaKlatka = false;
 
   List<Pojazd> _pojazdy = [];
 
@@ -49,28 +73,57 @@ class PojazdyNaZywo extends ChangeNotifier {
   final Map<String, TrasaGeo> _trasy = {};
   final Map<String, KierunekLinii> _kierunki = {};
 
+  /// Położenie przystanków wzdłuż trasy (m od początku, rosnąco) – po id kierunku.
+  final Map<String, List<double>> _przystankiNaTrasie = {};
+
+  /// Ostatnie odczyty GPS pojazdu wzdłuż trasy i prędkość z nich (po id pojazdu) – patrz RuchPojazdu.
+  Map<String, _Ruch> _ruch = {};
+
+  /// Gdzie znacznik jest teraz pokazany (żeby nie cofał się o drobne korekty).
+  final Map<String, ({String kierunekId, double postep})> _pokazany = {};
+
   Timer? _petla;
+  Timer? _petlaRuchu;
   bool _aktywna = false;
   bool _usuniety = false;
 
-  /// Pętla odświeżania – działa, dopóki ekran mapy jest widoczny (zatrzymaj()).
+  /// Pętle odświeżania (dane co 4 s, ruch co 1 s) – działają, dopóki ekran mapy jest widoczny (zatrzymaj()).
   void start() {
     if (_aktywna) return;
     _aktywna = true;
+    _petlaRuchu = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!_aktywna || _usuniety) return;
+      if (_zaleglaKlatka) {
+        _pokazKlatke();
+      } else if (ruchCoSekunde) {
+        _pokazKlatke(tylkoWidoczne: true);
+      }
+    });
     () async {
       while (_aktywna && !_usuniety) {
         await odswiez();
         if (!_aktywna || _usuniety) break;
-        final czekaj = Completer<void>();
-        _petla = Timer(const Duration(seconds: coIleSekund), czekaj.complete);
-        await czekaj.future;
+        await _czekaj(coIleSekund);
+        // z daleka: co 15 s – ale po przybliżeniu albo wybraniu pojazdu od razu wracamy do 4 s
+        var czekam = coIleSekund;
+        while (!ruchCoSekunde && czekam < coIleSekundZDaleka && _aktywna && !_usuniety) {
+          await _czekaj(1);
+          czekam += 1;
+        }
       }
     }();
+  }
+
+  Future<void> _czekaj(int sekundy) {
+    final czekaj = Completer<void>();
+    _petla = Timer(Duration(seconds: sekundy), czekaj.complete);
+    return czekaj.future;
   }
 
   void zatrzymaj() {
     _aktywna = false;
     _petla?.cancel();
+    _petlaRuchu?.cancel();
   }
 
   @override
@@ -104,6 +157,11 @@ class PojazdyNaZywo extends ChangeNotifier {
   }
 
   Future<void> odswiez() async {
+    // poprzednie po id – przyciąganie szuka rzutu w okolicy poprzedniego (słownik zamiast szukania w liście)
+    final poprzednie = <String, Pojazd>{};
+    for (final p in _wszystkie) {
+      poprzednie.putIfAbsent(p.id, () => p);
+    }
     final nowe = <Pojazd>[];
     final bledy = <String>[];
     for (final rodzaj in RodzajPojazdu.values) {
@@ -113,8 +171,15 @@ class PojazdyNaZywo extends ChangeNotifier {
           przystanki.addAll(rozklad.przystanki
               .map((p) => PrzystanekNaMapie(przystanek: p, rodzaj: rodzaj, rozklad: rozklad)));
         }
-        for (final p in await BazaZTPNaZywo.pojazdy(rodzaj)) {
-          nowe.add(_przyciagnij(p, rozklad));
+        final lista = await BazaZTPNaZywo.pojazdy(rodzaj);
+        // Geometria nowych tras (rzutowanie przystanków) – partiami, żeby mapa nie zamarzała
+        // przy pierwszym otwarciu (to setki tras).
+        final brakujace = {for (final p in lista) if (p.kierunekId != null) p.kierunekId!}
+          ..removeAll(_trasy.keys);
+        await _policzGeometrie(brakujace, rozklad);
+        if (_usuniety) return;
+        for (final p in lista) {
+          nowe.add(_przyciagnij(p, poprzednie[p.id]));
         }
       } catch (error) {
         bledy.add(komunikatBledu(error));
@@ -123,29 +188,43 @@ class PojazdyNaZywo extends ChangeNotifier {
     if (_usuniety) return;
     _blad = nowe.isEmpty && bledy.isNotEmpty ? bledy.first : null;
     if (nowe.isNotEmpty || bledy.isEmpty) _ostatniaAktualizacja = DateTime.now();
-    await _przesun(nowe);
+    _zapamietajRuch(nowe);
+    _wszystkie = nowe;
+    _pokazKlatke();
   }
 
   // MARK: Przyciąganie do trasy
 
-  Pojazd _przyciagnij(Pojazd pojazd, RozkladZTP rozklad) {
+  /// Geometria kierunków (łamana w metrach + położenie przystanków wzdłuż trasy).
+  Future<void> _policzGeometrie(Set<String> ids, RozkladZTP rozklad) async {
+    var licznik = 0;
+    for (final id in ids) {
+      final k = rozklad.kierunek(id);
+      if (k == null) continue;
+      final geo = TrasaGeo([for (final w in k.trasa) (szerokosc: w.szerokosc, dlugosc: w.dlugosc)]);
+      var ostatni = double.negativeInfinity; // przystanki po kolei, każdy dalej niż poprzedni
+      final naTrasie = <double>[];
+      for (final s in k.przystanki) {
+        final r = geo.rzut(s.polozenie.szerokosc, s.polozenie.dlugosc,
+            okolo: ostatni.isFinite ? ostatni : null);
+        if (r == null || r.odleglosc > TrasaGeo.progPrzyciagania || r.postep <= ostatni) continue;
+        ostatni = r.postep;
+        naTrasie.add(r.postep);
+      }
+      _kierunki[id] = k;
+      _trasy[id] = geo;
+      _przystankiNaTrasie[id] = naTrasie;
+      if (++licznik % 25 == 0) await Future<void>.delayed(Duration.zero); // oddaj sterowanie (mapa się rysuje)
+    }
+  }
+
+  Pojazd _przyciagnij(Pojazd pojazd, Pojazd? poprzedni) {
     final id = pojazd.kierunekId;
-    if (id == null) return pojazd;
-    final k = _kierunki[id] ?? rozklad.kierunek(id);
-    if (k == null) return pojazd;
-    _kierunki[id] = k;
-    final geo = _trasy[id] ??
-        TrasaGeo([for (final w in k.trasa) (szerokosc: w.szerokosc, dlugosc: w.dlugosc)]);
-    _trasy[id] = geo;
+    final geo = id == null ? null : _trasy[id];
+    if (geo == null) return pojazd;
 
     final p = pojazd;
-    Pojazd? stary;
-    for (final s in _wszystkie) {
-      if (s.id == p.id && s.kierunekId == id) {
-        stary = s;
-        break;
-      }
-    }
+    final stary = poprzedni?.kierunekId == id ? poprzedni : null;
     final rzut = geo.rzut(p.szerokosc, p.dlugosc, okolo: stary?.postepMetry);
     if (rzut == null) return p;
     p.odTrasyMetry = rzut.odleglosc;
@@ -159,44 +238,133 @@ class PojazdyNaZywo extends ChangeNotifier {
 
   // MARK: Płynny ruch
 
-  /// Przejście ze starych pozycji do nowych w kilku krokach. Pojazdy na trasie jadą wzdłuż niej.
-  Future<void> _przesun(List<Pojazd> nowe) async {
-    final stare = <String, Pojazd>{};
-    for (final p in _wszystkie) {
-      stare.putIfAbsent(p.id, () => p);
+  /// Po nowych danych: dopisujemy nowy odczyt GPS i liczymy prędkość wzdłuż trasy (RuchPojazdu).
+  void _zapamietajRuch(List<Pojazd> nowe) {
+    final nowyRuch = <String, _Ruch>{};
+    for (final n in nowe) {
+      final id = n.kierunekId, postep = n.postepMetry, czas = n.aktualizacja;
+      if (n.szacowany || id == null || postep == null || czas == null) continue;
+      final odczyt = OdczytGPS(czas: czas, postep: postep);
+      final r = _ruch[n.id];
+      if (r == null || r.kierunekId != id) {
+        nowyRuch[n.id] = _Ruch(id, [odczyt], 0); // prędkość od 2. odczytu
+        continue;
+      }
+      if (czas.difference(r.ostatni.czas).inMilliseconds < 500) {
+        nowyRuch[n.id] = r; // ten sam odczyt GPS
+        continue;
+      }
+      final odczyty = RuchPojazdu.przytnij([...r.odczyty, odczyt]);
+      nowyRuch[n.id] = _Ruch(id, odczyty, RuchPojazdu.predkosc(odczyty));
     }
-    _wszystkie = nowe;
-    const kroki = 5;
-    for (var krok = 1; krok <= kroki; krok++) {
-      final u = krok / kroki;
-      final klatka = nowe.map((n) {
-        final s = stare[n.id];
-        if (s == null) return n;
-        final a = s.postepMetry, b = n.postepMetry, id = n.kierunekId;
-        final geo = id == null ? null : _trasy[id];
-        if (a != null && b != null && s.kierunekId == n.kierunekId && geo != null && b >= a && b - a < 3000) {
-          final p = n.kopia();
-          final punkt = geo.punkt(a + (b - a) * u);
-          p.szerokosc = punkt.szerokosc;
-          p.dlugosc = punkt.dlugosc;
-          return p;
-        }
-        return s.przesunietyDo(n, u);
-      }).toList();
-      _pojazdy = _filtruj(klatka);
-      _zmiana();
-      if (_usuniety) return;
-      if (krok < kroki) await Future<void>.delayed(const Duration(milliseconds: 250));
+    _ruch = nowyRuch;
+    _pokazany.removeWhere((k, _) => !nowyRuch.containsKey(k));
+  }
+
+  Pojazd _polozenieTeraz(Pojazd p, DateTime teraz) {
+    final r = _ruch[p.id];
+    final geo = r == null ? null : _trasy[r.kierunekId];
+    if (r == null || geo == null) return p;
+    var cel = RuchPojazdu.przewidywanyPostep(
+      postep: r.ostatni.postep,
+      predkosc: r.predkosc,
+      sekundOdOdczytu: teraz.difference(r.ostatni.czas).inMilliseconds / 1000,
+      dlugoscTrasy: geo.dlugoscMetry,
+      przystanki: _przystankiNaTrasie[r.kierunekId] ?? const [],
+    );
+    final byl = _pokazany[p.id];
+    if (byl != null && byl.kierunekId == r.kierunekId && byl.postep > cel && byl.postep - cel < tolerancjaCofania) {
+      cel = byl.postep;
     }
+    _pokazany[p.id] = (kierunekId: r.kierunekId, postep: cel);
+    final wynik = p.kopia();
+    final punkt = geo.punkt(cel);
+    wynik.szerokosc = punkt.szerokosc;
+    wynik.dlugosc = punkt.dlugosc;
+    wynik.postepMetry = cel;
+    return wynik;
+  }
+
+  /// Jedna klatka: pozycje „na teraz” pojazdów (po filtrze tramwaje/autobusy).
+  /// tylkoWidoczne – ruch co sekundę: przesuwamy tylko pojazdy w widocznym obszarze i wybrany,
+  /// pozostałe zostają tam, gdzie były.
+  void _pokazKlatke({bool tylkoWidoczne = false}) {
+    final teraz = DateTime.now();
+    if (teraz.difference(ostatniRuchKamery).inMilliseconds < 700) {
+      // użytkownik właśnie przesuwa mapę
+      _zaleglaKlatka = _zaleglaKlatka || !tylkoWidoczne;
+      return;
+    }
+    if (!tylkoWidoczne) _zaleglaKlatka = false;
+    final o = obszar;
+    final List<Pojazd> lista;
+    if (tylkoWidoczne && o != null) {
+      lista = [
+        for (final p in _pojazdy)
+          o.zawiera(p.szerokosc, p.dlugosc) || p.id == wybranyId ? _polozenieTeraz(p, teraz) : p
+      ];
+    } else if (!ruchCoSekunde) {
+      // Widok całego miasta: kropki, które przesunęły się mniej niż ~150 m i nie zmieniły koloru,
+      // zostawiamy bez zmian – na tej skali i tak tego nie widać.
+      final byly = <String, Pojazd>{};
+      for (final p in _pojazdy) {
+        byly.putIfAbsent(p.id, () => p);
+      }
+      lista = [
+        for (final n in _filtruj(_wszystkie))
+          () {
+            final nowy = _polozenieTeraz(n, teraz);
+            final stary = byly[n.id];
+            if (stary == null ||
+                stary.jestOpozniony != nowy.jestOpozniony ||
+                ((stary.opoznienieSekundy ?? 0) >= 600) != ((nowy.opoznienieSekundy ?? 0) >= 600) ||
+                stary.szacowany != nowy.szacowany ||
+                (stary.szerokosc - nowy.szerokosc).abs() >= progKropki ||
+                (stary.dlugosc - nowy.dlugosc).abs() >= progKropki * 1.55) {
+              return nowy;
+            }
+            return stary;
+          }()
+      ];
+    } else {
+      lista = [for (final p in _filtruj(_wszystkie)) _polozenieTeraz(p, teraz)];
+    }
+    _pojazdy = lista;
+    _zmiana();
   }
 
   List<Pojazd> _filtruj(List<Pojazd> lista) =>
       lista.where((p) => p.jestTramwajem ? _tramwaje : _autobusy).toList();
 
-  void _przefiltruj() {
-    _pojazdy = _filtruj(_wszystkie);
-    _zmiana();
-  }
+  void _przefiltruj() => _pokazKlatke();
+}
+
+class _Ruch {
+  _Ruch(this.kierunekId, this.odczyty, this.predkosc);
+
+  final String kierunekId;
+  final List<OdczytGPS> odczyty; // rosnąco po czasie, ostatni = najświeższy
+  final double predkosc; // m/s wzdłuż trasy
+
+  OdczytGPS get ostatni => odczyty.last;
+}
+
+/// Widoczny fragment mapy (środek ± pół rozpiętości, z zapasem) – patrz PojazdyNaZywo.obszar.
+class ObszarMapy {
+  ObszarMapy({
+    required this.szerokosc,
+    required this.dlugosc,
+    required double rozpietoscSzerokosci,
+    required double rozpietoscDlugosci,
+    double zapas = 1.5,
+  })  : polSzerokosci = rozpietoscSzerokosci / 2 * zapas,
+        polDlugosci = rozpietoscDlugosci / 2 * zapas;
+
+  final double szerokosc, dlugosc;
+  final double polSzerokosci, polDlugosci;
+
+  bool zawiera(double sz, double dl) =>
+      (sz - szerokosc).abs() < polSzerokosci && (dl - dlugosc).abs() < polDlugosci;
 }
 
 /// Słupek na mapie razem z rozkładem, z którego pochodzi (do tablicy odjazdów).
@@ -226,6 +394,7 @@ extension PojazdUI on Pojazd {
   }
 
   String get tekstOpoznienia {
+    if (naPetli) return 'na pętli – czeka na odjazd';
     final s = opoznienieSekundy;
     if (s == null) return 'brak danych o punktualności';
     final m = s ~/ 60;
@@ -282,7 +451,7 @@ class ZnacznikPojazdu extends StatelessWidget {
           color: kolor.withValues(alpha: pojazd.szacowany ? 0.5 : 1),
           shape: BoxShape.circle,
           border: Border.all(color: Colors.white, width: 1.5),
-          boxShadow: cien,
+          // bez cienia – na ~750 kropkach z daleka mocno spowalnia mapę
         ),
       );
     }
@@ -365,7 +534,8 @@ class KartaPojazdu extends StatelessWidget {
           const SizedBox(height: 10),
           Row(
             children: [
-              Icon(p.jestOpozniony ? Icons.schedule : Icons.check_circle, size: 18, color: kolorStanu),
+              Icon(p.naPetli ? Icons.pause_circle : (p.jestOpozniony ? Icons.schedule : Icons.check_circle),
+                  size: 18, color: kolorStanu),
               const SizedBox(width: 6),
               Text(tekst.substring(0, 1).toUpperCase() + tekst.substring(1),
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: kolorStanu)),
@@ -377,6 +547,16 @@ class KartaPojazdu extends StatelessWidget {
           ] else if ((p.odTrasyMetry ?? 0) > TrasaGeo.progPrzyciagania) ...[
             const SizedBox(height: 10),
             _info(context, Icons.assistant_direction, 'GPS ${p.odTrasyMetry!.toInt()} m od trasy – możliwy objazd'),
+          ],
+          if (p.naPetli) ...[
+            const SizedBox(height: 10),
+            _info(context, Icons.u_turn_right,
+                'Opóźnienie pokażemy po odjeździe z pętli, gdy dopasujemy pojazd do kursu'),
+          ],
+          if (p.kursZgloszony != null) ...[
+            const SizedBox(height: 10),
+            _info(context, Icons.sync_alt,
+                'Pojazd zgłaszał inny kurs – punktualność liczona dla kursu dopasowanego po położeniu'),
           ],
           if (p.aktualizacja != null) ...[
             const SizedBox(height: 10),

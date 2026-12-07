@@ -76,7 +76,8 @@ const _sekcje = [
             'odświeżany raz na dobę.',
         Icons.tram),
     _Punkt('Pojazdy na żywo',
-        'Na mapie widać wszystkie tramwaje i autobusy ZTP, odświeżane co 10 sekund. Z daleka to kropki, '
+        'Na mapie widać wszystkie tramwaje i autobusy ZTP: pozycje co 4 sekundy, a między nimi pojazdy '
+            'jadą płynnie wzdłuż trasy. Opóźnienie liczone według przystanków, z pozycji GPS. Z daleka to kropki, '
             'po przybliżeniu numer linii. Opóźnione mają inny kolor i ikonę zegara (bursztyn 3–9 min, '
             'czerwień 10+ min) oraz „+X”. Pojazdy bez GPS też są – pozycja liczona z rozkładu i opóźnienia '
             '(przerywana ramka). Pozycje są przyciągane do trasy, więc pojazdy nie uciekają na boki. '

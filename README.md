@@ -36,7 +36,9 @@ Ty widzisz to od razu i wiesz, czy czekać, czy iść na piechotę.
   zmienić kierunek jednym przyciskiem, a pod spodem masz najbliższe odjazdy („za 5 min”) i cały rozkład na dziś.
   Możesz też wybrać dowolny dzień i godzinę albo otworzyć pełną tabliczkę przystankową (dni robocze, soboty,
   niedziele). Dane to oficjalny rozkład GTFS z gtfs.ztp.krakow.pl, odświeżany raz na dobę.
-- 🚌 **Pojazdy na żywo** – na mapie widać wszystkie tramwaje i autobusy ZTP, odświeżane co 10 sekund.
+- 🚌 **Pojazdy na żywo** – na mapie widać wszystkie tramwaje i autobusy ZTP: pozycje co 4 sekundy,
+  a między nimi pojazdy jadą płynnie wzdłuż trasy. Opóźnienie liczone według przystanków (z pozycji GPS),
+  pojazd z błędnym kursem jest dopasowywany po położeniu, a stojący na pętli nie dostaje fałszywego opóźnienia.
   Z daleka to kropki, po przybliżeniu numer linii. Opóźnione mają inny kolor i ikonę zegara (bursztyn 3–9 min,
   czerwień 10+ min) oraz „+X”. Pojazdy bez GPS też są – pozycja liczona z rozkładu i opóźnienia (przerywana
   ramka). Pozycje są przyciągane do trasy, więc pojazdy nie uciekają na boki. Stuknij pojazd, żeby zobaczyć

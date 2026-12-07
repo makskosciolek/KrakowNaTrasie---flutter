@@ -25,6 +25,8 @@ dependencies:
   archive: ^3.6.1
   # Pamięć podręczna paczek ZTP na dysku (wersja .exe)
   path_provider: ^2.1.4
+  # Profil zalogowanego zapisany na urządzeniu (logowanie od razu po starcie)
+  shared_preferences: ^2.3.2
 
 dev_dependencies:
   flutter_test:

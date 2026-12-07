@@ -114,7 +114,7 @@ class _MapaViewState extends State<MapaView> {
     _lokalizacja.addListener(_przyblizNaUzytkownika);
     _lokalizacja.start(); // pierwszy raz: pytanie o zgodę
     _pobierz();
-    _naZywo.start(); // co 10 s nowe pozycje; zatrzymuje się po wyjściu z mapy
+    _naZywo.start(); // co 4 s nowe pozycje, ruch co 1 s; zatrzymuje się po wyjściu z mapy
   }
 
   @override
@@ -181,7 +181,22 @@ class _MapaViewState extends State<MapaView> {
     if (mounted) setState(() => _wybraneId = null);
   }
 
+  /// Ruch co sekundę tylko przy zbliżeniu (dla widocznego obszaru) albo dla wybranego pojazdu.
+  void _ustawRuch() {
+    final w = _widoczny;
+    _naZywo.ruchCoSekunde = _zblizona || _wybranyPojazdId != null;
+    _naZywo.wybranyId = _wybranyPojazdId;
+    _naZywo.obszar = _zblizona && w != null
+        ? ObszarMapy(
+            szerokosc: w.center.latitude,
+            dlugosc: w.center.longitude,
+            rozpietoscSzerokosci: (w.north - w.south).abs(),
+            rozpietoscDlugosci: (w.east - w.west).abs())
+        : ObszarMapy(szerokosc: 0, dlugosc: 0, rozpietoscSzerokosci: 0, rozpietoscDlugosci: 0); // z daleka: tylko wybrany
+  }
+
   void _zmianaWidoku(MapCamera kamera) {
+    _naZywo.ostatniRuchKamery = DateTime.now();
     if (kamera.rotation != _obrot) setState(() => _obrot = kamera.rotation);
     // odpowiednik onMapCameraChange(frequency: .onEnd)
     _opoznienieWidoku?.cancel();
@@ -192,6 +207,7 @@ class _MapaViewState extends State<MapaView> {
 
   @override
   Widget build(BuildContext context) {
+    _ustawRuch(); // zależy od zbliżenia i wybranego pojazdu – oba zmieniają się przez setState
     final wybranyPojazd = _wybranyPojazd;
     final wybranyPrzystanek = _wybranyPrzystanek;
     final mojaPozycja = _lokalizacja.polozenie;

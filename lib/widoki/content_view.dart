@@ -85,44 +85,52 @@ class _EkranStartowyState extends State<EkranStartowy> {
                   ),
                   const Spacer(),
 
-                  // Logowanie i rejestracja
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: Colors.white, // biały przycisk, granatowy napis
-                        foregroundColor: Kolory.markaCiemny,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  if (StanScope.of(context).sprawdzanieSesji)
+                    // Sprawdzamy zapisaną sesję – nie pokazujemy przycisków logowania, żeby nie mignęły
+                    const SizedBox(
+                      height: 160,
+                      child: Center(child: CircularProgressIndicator(color: Colors.white)),
+                    )
+                  else ...[
+                    // Logowanie i rejestracja
+                    SizedBox(
+                      width: double.infinity,
+                      height: 50,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white, // biały przycisk, granatowy napis
+                          foregroundColor: Kolory.markaCiemny,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: () => przejdz(context, (_) => const LogowanieView()),
+                        child: const Text('Zaloguj się',
+                            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
                       ),
-                      onPressed: () => przejdz(context, (_) => const LogowanieView()),
-                      child: const Text('Zaloguj się',
-                          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: Colors.white.withValues(alpha: 0.18),
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 50,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white.withValues(alpha: 0.18),
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: () => przejdz(context, (_) => const RejestracjaView()),
+                        child: const Text('Załóż konto', style: TextStyle(fontSize: 17)),
                       ),
-                      onPressed: () => przejdz(context, (_) => const RejestracjaView()),
-                      child: const Text('Załóż konto', style: TextStyle(fontSize: 17)),
                     ),
-                  ),
 
-                  // Bez logowania = Pasażer: menu z rozkładem, mapą na żywo i tablicą alertów
-                  const SizedBox(height: 16),
-                  TextButton(
-                    style: TextButton.styleFrom(foregroundColor: Colors.white),
-                    onPressed: () => przejdz(context, (_) => const GoscView()),
-                    child: const Text('Przeglądaj bez logowania',
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                  ),
+                    // Bez logowania = Pasażer: menu z rozkładem, mapą na żywo i tablicą alertów
+                    const SizedBox(height: 16),
+                    TextButton(
+                      style: TextButton.styleFrom(foregroundColor: Colors.white),
+                      onPressed: () => przejdz(context, (_) => const GoscView()),
+                      child: const Text('Przeglądaj bez logowania',
+                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    ),
+                  ],
                 ],
               ),
             ),

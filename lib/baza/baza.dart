@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../model/enumy.dart';
@@ -43,6 +46,15 @@ class UzytkownikDTO {
         zweryfikowany: json['zweryfikowany'] as bool,
         utworzono: _data(json['utworzono']),
       );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'login': login,
+        'rola': rola,
+        'reputacja': reputacja,
+        'zweryfikowany': zweryfikowany,
+        'utworzono': utworzono?.toUtc().toIso8601String(),
+      };
 
   // rola -> odpowiednia klasa (pasażer nie ma konta)
   Uzytkownik doModelu() {
@@ -245,6 +257,13 @@ class GlosDTO {
 
 // MARK: - Użytkownicy
 
+/// Wynik przywracania sesji po ponownym uruchomieniu.
+enum WynikSesji {
+  zalogowany,
+  brakSesji, // nikt nie jest zalogowany albo sesja wygasła – trzeba się zalogować
+  bladSieci, // sesja jest, ale nie udało się połączyć – zostajemy przy profilu z urządzenia
+}
+
 class BazaUzytkownikow {
   static Future<bool> czyLoginZajety(String login) async {
     final List<Map<String, dynamic>> wyniki =
@@ -289,14 +308,68 @@ class BazaUzytkownikow {
     try {
       await supabase.auth.signOut();
     } catch (_) {}
+    try {
+      await _pamiec?.remove(_kluczProfilu);
+    } catch (_) {}
   }
 
-  // zalogowany z poprzedniego uruchomienia
-  static Future<Uzytkownik?> przywrocSesje() async {
+  // MARK: Sesja po ponownym uruchomieniu
+
+  static SharedPreferences? _pamiec;
+  static const _kluczProfilu = 'ostatniProfil';
+
+  /// Wywoływane raz przy starcie (main) – potem profil z urządzenia czytamy od razu, bez czekania.
+  static Future<void> przygotujPamiec() async {
     try {
-      final sesja = supabase.auth.currentSession;
-      if (sesja == null) return null;
-      return await pobierzProfil(sesja.user.id);
+      _pamiec = await SharedPreferences.getInstance();
+    } catch (_) {}
+  }
+
+  /// Czy na urządzeniu jest zapisana sesja (bez internetu; może być wygasła – odświeży ją przywrocSesje()).
+  static bool get maZapisanaSesje {
+    try {
+      return supabase.auth.currentSession != null;
+    } catch (_) {
+      return false; // Supabase nie skonfigurowany
+    }
+  }
+
+  /// Zalogowany z poprzedniego uruchomienia: odświeża sesję i pobiera świeży profil.
+  static Future<({WynikSesji wynik, Uzytkownik? uzytkownik})> przywrocSesje() async {
+    if (!maZapisanaSesje) return (wynik: WynikSesji.brakSesji, uzytkownik: null);
+    Session? sesja = supabase.auth.currentSession;
+    try {
+      if (sesja == null || sesja.isExpired) sesja = (await supabase.auth.refreshSession()).session;
+    } on AuthRetryableFetchException {
+      return (wynik: WynikSesji.bladSieci, uzytkownik: null);
+    } on AuthException {
+      return (wynik: WynikSesji.brakSesji, uzytkownik: null); // np. wygasły / unieważniony token
+    } catch (_) {
+      return (wynik: WynikSesji.bladSieci, uzytkownik: null);
+    }
+    if (sesja == null) return (wynik: WynikSesji.brakSesji, uzytkownik: null);
+    try {
+      return (wynik: WynikSesji.zalogowany, uzytkownik: await pobierzProfil(sesja.user.id));
+    } catch (_) {
+      return (wynik: WynikSesji.bladSieci, uzytkownik: null);
+    }
+  }
+
+  /// Profil zapisany na urządzeniu przy ostatnim pobraniu – pozwala pokazać zalogowanego od razu po starcie,
+  /// zanim odpowie serwer. Tylko gdy na urządzeniu jest sesja tego samego użytkownika.
+  static Uzytkownik? zapamietanyProfil() {
+    try {
+      final uzytkownik = supabase.auth.currentUser;
+      final dane = _pamiec?.getString(_kluczProfilu);
+      if (uzytkownik == null || dane == null) return null;
+      final zapis = jsonDecode(dane) as Map<String, dynamic>;
+      final dto = UzytkownikDTO.fromJson(zapis['profil'] as Map<String, dynamic>);
+      if (dto.id != uzytkownik.id) return null;
+      final u = dto.doModelu();
+      if (u is Zglaszajacy) {
+        u.ustawStatystyki(zgloszen: (zapis['zgloszen'] as num).toInt(), glosow: (zapis['glosow'] as num).toInt());
+      }
+      return u;
     } catch (_) {
       return null;
     }
@@ -310,10 +383,16 @@ class BazaUzytkownikow {
       policz('glosy', id),
     ]);
     final dto = UzytkownikDTO.fromJson(wyniki[0] as Map<String, dynamic>);
+    final zgloszen = wyniki[1] as int, glosow = wyniki[2] as int;
     final u = dto.doModelu();
     if (u is Zglaszajacy) {
-      u.ustawStatystyki(zgloszen: wyniki[1] as int, glosow: wyniki[2] as int);
+      u.ustawStatystyki(zgloszen: zgloszen, glosow: glosow);
     }
+    // na urządzenie – przy następnym uruchomieniu pokażemy zalogowanego od razu
+    try {
+      await _pamiec?.setString(
+          _kluczProfilu, jsonEncode({'profil': dto.toJson(), 'zgloszen': zgloszen, 'glosow': glosow}));
+    } catch (_) {}
     return u;
   }
 
