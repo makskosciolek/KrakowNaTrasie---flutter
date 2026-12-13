@@ -143,6 +143,11 @@ extension KoloryZTP on Kolory {
 
   /// Pojazd mocno opóźniony (≥ 10 min) – czerwień.
   static Color opoznienieDuze(BuildContext c) => Kolory.zalezny(c, 0xC62828, 0xEF5350);
+
+  /// Przystanki na mapie – kolory, których nie mają pojazdy (granat, błękit, bursztyn, czerwień)
+  /// ani utrudnienia (bordo, fiolet): tramwajowe – fuksja, autobusowe – zieleń.
+  static Color przystanekTramwaj(BuildContext c) => Kolory.zalezny(c, 0xD81B7A, 0xF06FAE);
+  static Color przystanekAutobus(BuildContext c) => Kolory.zalezny(c, 0x2E9E4F, 0x5CC48A);
 }
 
 extension RodzajPojazduUI on RodzajPojazdu {

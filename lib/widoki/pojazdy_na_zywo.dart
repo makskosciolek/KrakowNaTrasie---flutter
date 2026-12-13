@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:ui' show FontFeature;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:latlong2/latlong.dart';
 
 import '../baza/baza.dart';
@@ -12,8 +15,9 @@ import '../model/rozklad_jazdy.dart';
 import 'kolory.dart';
 
 /// Pojazdy ZTP na żywo dla mapy: pozycje co 4 s (tak często ZTP generuje plik; z widoku całego miasta co 15 s),
-/// przyciąganie do trasy i ruch co sekundę wzdłuż trasy. Pojazd wysyła GPS mniej więcej co 10 s, więc między
-/// odczytami przesuwamy go ze średnią prędkością z ostatnich odczytów (licząc od chwili wysłania pozycji) – RuchPojazdu.
+/// przyciąganie do trasy i ruch co sekundę wzdłuż trasy. Nowa pozycja pojazdu przychodzi średnio co ~19 s
+/// i 5–10 s po wysłaniu, więc znacznik jedzie non stop tempem pojazdu w stronę jego szacowanego położenia
+/// „teraz” – RuchPojazdu.
 class PojazdyNaZywo extends ChangeNotifier {
   static const coIleSekund = 4;
 
@@ -22,9 +26,6 @@ class PojazdyNaZywo extends ChangeNotifier {
 
   /// ~150 m (w stopniach szerokości) – mniejszych przesunięć z widoku całego miasta nie pokazujemy.
   static const progKropki = 0.00135;
-
-  /// Drobnych korekt wstecz (m) nie pokazujemy – znacznik poczeka, aż pojazd go „dogoni”.
-  static const tolerancjaCofania = 50.0;
 
   /// Ruch co sekundę tylko przy zbliżeniu albo wybranym pojeździe – z daleka przesunięć i tak nie widać,
   /// a ~750 kropek przerysowywanych co sekundę niepotrzebnie obciąża mapę. Ustawia MapaView.
@@ -73,14 +74,44 @@ class PojazdyNaZywo extends ChangeNotifier {
   final Map<String, TrasaGeo> _trasy = {};
   final Map<String, KierunekLinii> _kierunki = {};
 
-  /// Położenie przystanków wzdłuż trasy (m od początku, rosnąco) – po id kierunku.
+  /// Położenie przystanków wzdłuż trasy (m od początku, rosnąco) – po id kierunku (cechy ModelRuchu).
   final Map<String, List<double>> _przystankiNaTrasie = {};
 
-  /// Ostatnie odczyty GPS pojazdu wzdłuż trasy i prędkość z nich (po id pojazdu) – patrz RuchPojazdu.
+  /// Z którego rozkładu (obiektu) są powyższe dane – po wydaniu przez ZTP nowej wersji liczymy je od nowa.
+  final Map<RodzajPojazdu, RozkladZTP> _uzytyRozklad = {};
+
+  /// Ostatnie pozycje pojazdu wzdłuż trasy i prędkość z nich (po id pojazdu) – patrz RuchPojazdu.
   Map<String, _Ruch> _ruch = {};
 
-  /// Gdzie znacznik jest teraz pokazany (żeby nie cofał się o drobne korekty).
-  final Map<String, ({String kierunekId, double postep})> _pokazany = {};
+  /// Gdzie znacznik jest pokazany, z jaką prędkością jedzie (płynne przyspieszanie i hamowanie)
+  /// i – przy ruchu za modelem – poprzedni cel i jego wygładzona prędkość.
+  final Map<String, _Pokazany> _pokazany = {};
+
+  /// Wyuczony model położenia (assets/model_ruchu.json). Na mapie tylko, gdy "aktywny".
+  static ModelRuchu? _model;
+  static bool _modelWczytany = false;
+
+  /// Wersja wyuczonego modelu (do informacji).
+  String? get wersjaModelu => _model?.wersja;
+
+  /// Pojazdy bez trasy (nieznany kurs) i z pozycją szacowaną: znacznik przesuwa się po prostej
+  /// od poprzedniego miejsca do nowego zamiast przeskakiwać (RuchPojazdu dotyczy tylko jazdy po trasie).
+  final Map<String, _Poslizg> _poslizg = {};
+
+  /// W tyle sekund znacznik bez trasy dojeżdża do nowej pozycji (~ odstęp między nowymi pozycjami ZTP).
+  static const czasPoslizgu = 15.0;
+
+  /// Model dołączony do aplikacji (null – brak pliku albo błędny).
+  static Future<void> _wczytajModel() async {
+    if (_modelWczytany) return;
+    _modelWczytany = true;
+    try {
+      final tekst = await rootBundle.loadString('assets/model_ruchu.json');
+      _model = ModelRuchu.zJson(jsonDecode(tekst) as Map<String, dynamic>);
+    } catch (_) {
+      _model = null;
+    }
+  }
 
   Timer? _petla;
   Timer? _petlaRuchu;
@@ -91,6 +122,7 @@ class PojazdyNaZywo extends ChangeNotifier {
   void start() {
     if (_aktywna) return;
     _aktywna = true;
+    _wczytajModel();
     _petlaRuchu = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!_aktywna || _usuniety) return;
       if (_zaleglaKlatka) {
@@ -164,9 +196,26 @@ class PojazdyNaZywo extends ChangeNotifier {
     }
     final nowe = <Pojazd>[];
     final bledy = <String>[];
+    // rozkłady obu rodzajów ładują się równolegle (przy pierwszym uruchomieniu – pobieranie i parsowanie)
+    final rozklady = {for (final r in RodzajPojazdu.values) r: BazaZTP.rozklad(r)};
+    for (final f in rozklady.values) {
+      f.ignore(); // błąd obsłużymy niżej, przy await – bez „nieobsłużonego” błędu, gdy wcześniej wyjdziemy
+    }
     for (final rodzaj in RodzajPojazdu.values) {
       try {
-        final rozklad = await BazaZTP.rozklad(rodzaj);
+        final rozklad = await rozklady[rodzaj]!;
+        final stary = _uzytyRozklad[rodzaj];
+        if (stary != null && !identical(stary, rozklad)) {
+          // nowa wersja rozkładu ZTP: id kierunków i słupki mogą znaczyć co innego
+          przystanki.removeWhere((p) => p.rodzaj == rodzaj);
+          _trasy.clear();
+          _kierunki.clear();
+          _przystankiNaTrasie.clear();
+          _ruch = {};
+          _pokazany.clear();
+          _poslizg.clear();
+        }
+        _uzytyRozklad[rodzaj] = rozklad;
         if (!przystanki.any((p) => p.rodzaj == rodzaj)) {
           przystanki.addAll(rozklad.przystanki
               .map((p) => PrzystanekNaMapie(przystanek: p, rodzaj: rodzaj, rozklad: rozklad)));
@@ -183,6 +232,14 @@ class PojazdyNaZywo extends ChangeNotifier {
         }
       } catch (error) {
         bledy.add(komunikatBledu(error));
+      }
+      // Pierwsze ładowanie: tramwaje (mały rozkład, ~1,5 s) pokazujemy od razu,
+      // nie czekając na autobusy (rozkład 20 MB – kilka sekund parsowania).
+      if (_wszystkie.isEmpty && nowe.isNotEmpty && rodzaj != RodzajPojazdu.values.last && !_usuniety) {
+        _ostatniaAktualizacja = DateTime.now();
+        _zapamietajRuch(nowe);
+        _wszystkie = List.of(nowe);
+        _pokazKlatke();
       }
     }
     if (_usuniety) return;
@@ -238,50 +295,153 @@ class PojazdyNaZywo extends ChangeNotifier {
 
   // MARK: Płynny ruch
 
-  /// Po nowych danych: dopisujemy nowy odczyt GPS i liczymy prędkość wzdłuż trasy (RuchPojazdu).
+  /// Po nowych danych: dopisujemy nową pozycję GPS i liczymy prędkość wzdłuż trasy (RuchPojazdu).
+  /// Ta sama pozycja z nowym czasem nie jest nowym odczytem (ZTP powtarza ją, choć pojazd jedzie).
   void _zapamietajRuch(List<Pojazd> nowe) {
+    final teraz = DateTime.now();
     final nowyRuch = <String, _Ruch>{};
     for (final n in nowe) {
       final id = n.kierunekId, postep = n.postepMetry, czas = n.aktualizacja;
       if (n.szacowany || id == null || postep == null || czas == null) continue;
-      final odczyt = OdczytGPS(czas: czas, postep: postep);
+      final miejsce = (szerokosc: n.surowaSzerokosc ?? n.szerokosc, dlugosc: n.surowaDlugosc ?? n.dlugosc);
       final r = _ruch[n.id];
       if (r == null || r.kierunekId != id) {
-        nowyRuch[n.id] = _Ruch(id, [odczyt], 0); // prędkość od 2. odczytu
+        nowyRuch[n.id] = _Ruch(
+          kierunekId: id,
+          odczyty: [OdczytGPS(czas: czas, postep: postep)],
+          predkosc: 0,
+          miejsce: miejsce,
+          miejsceOd: czas,
+          miejsceDo: czas,
+          widziany: teraz,
+        );
         continue;
       }
-      if (czas.difference(r.ostatni.czas).inMilliseconds < 500) {
-        nowyRuch[n.id] = r; // ten sam odczyt GPS
-        continue;
+      r.widziany = teraz;
+      if (czas.difference(r.miejsceDo).inMilliseconds >= 500) {
+        // nowy odczyt (nie ten sam plik ZTP)
+        if (miejsce == r.miejsce) {
+          r.miejsceDo = czas; // powtórzona pozycja – nie nowy odczyt
+        } else {
+          r.odczyty = RuchPojazdu.przytnij([...r.odczyty, OdczytGPS(czas: czas, postep: postep)]);
+          r.predkosc = RuchPojazdu.predkosc(r.odczyty);
+          r.miejsce = miejsce;
+          r.miejsceOd = czas;
+          r.miejsceDo = czas;
+        }
       }
-      final odczyty = RuchPojazdu.przytnij([...r.odczyty, odczyt]);
-      nowyRuch[n.id] = _Ruch(id, odczyty, RuchPojazdu.predkosc(odczyty));
+      nowyRuch[n.id] = r;
     }
+    // Pojazd, który na chwilę zniknął z danych ZTP (zdarza się co kilka minut na 4–9 s), wraca
+    // z dotychczasowym ruchem – bez tego znacznik przeskakiwał i stał, aż przyjdą dwie nowe pozycje.
+    final obecne = {for (final n in nowe) n.id};
+    _ruch.forEach((id, r) {
+      if (!obecne.contains(id) &&
+          teraz.difference(r.widziany).inMilliseconds / 1000 < RuchPojazdu.pamiecPoZniknieciu) {
+        nowyRuch[id] = r;
+      }
+    });
     _ruch = nowyRuch;
     _pokazany.removeWhere((k, _) => !nowyRuch.containsKey(k));
+    _poslizg.removeWhere((k, _) => !obecne.contains(k));
+  }
+
+  /// Położenie przewidziane przez ModelRuchu (m wzdłuż trasy) – null, gdy brak modelu albo za mało odczytów.
+  double? _celModelu(_Ruch r, DateTime teraz) {
+    final model = _model;
+    if (model == null) return null;
+    final cechy = CechyRuchu.policz(
+      odczyty: r.odczyty,
+      miejsceOd: r.miejsceOd,
+      miejsceDo: r.miejsceDo,
+      teraz: teraz,
+      przystanki: _przystankiNaTrasie[r.kierunekId] ?? const [],
+    );
+    final metry = cechy == null ? null : model.przewiduj(cechy);
+    return metry == null ? null : r.ostatni.postep + metry;
+  }
+
+  /// Krok znacznika za celem modelu.
+  double _krokZaModelem(String id, _Ruch r, double cel, TrasaGeo geo, DateTime teraz) {
+    final b = _pokazany[id];
+    final byl = b != null && b.kierunekId == r.kierunekId ? b : null;
+    final k = RuchPojazdu.krokZaCelem(
+      pokazany: byl?.postep,
+      predkoscZnacznika: byl?.predkosc ?? 0,
+      cel: cel,
+      poprzedniCel: byl?.cel,
+      predkoscCelu: byl?.predkoscCelu ?? 0,
+      sekund: byl == null ? 0 : teraz.difference(byl.czas).inMilliseconds / 1000,
+      dlugoscTrasy: geo.dlugoscMetry,
+      parametry: _model!.podazanie,
+    );
+    _pokazany[id] = _Pokazany(
+      kierunekId: r.kierunekId,
+      postep: k.postep,
+      predkosc: k.predkosc,
+      czas: teraz,
+      cel: cel,
+      predkoscCelu: k.predkoscCelu,
+    );
+    return k.postep;
   }
 
   Pojazd _polozenieTeraz(Pojazd p, DateTime teraz) {
     final r = _ruch[p.id];
     final geo = r == null ? null : _trasy[r.kierunekId];
-    if (r == null || geo == null) return p;
-    var cel = RuchPojazdu.przewidywanyPostep(
-      postep: r.ostatni.postep,
-      predkosc: r.predkosc,
-      sekundOdOdczytu: teraz.difference(r.ostatni.czas).inMilliseconds / 1000,
-      dlugoscTrasy: geo.dlugoscMetry,
-      przystanki: _przystankiNaTrasie[r.kierunekId] ?? const [],
-    );
-    final byl = _pokazany[p.id];
-    if (byl != null && byl.kierunekId == r.kierunekId && byl.postep > cel && byl.postep - cel < tolerancjaCofania) {
-      cel = byl.postep;
+    if (r == null || geo == null) return _poslizgTeraz(p, teraz);
+    final cel = _model?.aktywny == true ? _celModelu(r, teraz) : null;
+    final double nowy;
+    if (cel != null) {
+      nowy = _krokZaModelem(p.id, r, cel, geo, teraz);
+    } else {
+      final b = _pokazany[p.id];
+      final byl = b != null && b.kierunekId == r.kierunekId ? b : null;
+      final k = RuchPojazdu.krok(
+        pokazany: byl?.postep,
+        predkoscZnacznika: byl?.predkosc ?? 0,
+        ostatni: r.ostatni,
+        predkosc: r.predkosc,
+        stoi: r.stoi(teraz),
+        teraz: teraz,
+        sekund: byl == null ? 0 : teraz.difference(byl.czas).inMilliseconds / 1000,
+        dlugoscTrasy: geo.dlugoscMetry,
+      );
+      _pokazany[p.id] = _Pokazany(kierunekId: r.kierunekId, postep: k.postep, predkosc: k.predkosc, czas: teraz);
+      nowy = k.postep;
     }
-    _pokazany[p.id] = (kierunekId: r.kierunekId, postep: cel);
     final wynik = p.kopia();
-    final punkt = geo.punkt(cel);
+    final punkt = geo.punkt(nowy);
     wynik.szerokosc = punkt.szerokosc;
     wynik.dlugosc = punkt.dlugosc;
-    wynik.postepMetry = cel;
+    wynik.postepMetry = nowy;
+    return wynik;
+  }
+
+  /// Pojazd bez ruchu po trasie: znacznik jedzie po prostej z poprzedniego miejsca do nowego w ~15 s.
+  /// Daleki skok (> ~500 m, np. pierwszy odczyt) – od razu.
+  Pojazd _poslizgTeraz(Pojazd p, DateTime teraz) {
+    final _Miejsce cel = (szerokosc: p.szerokosc, dlugosc: p.dlugosc);
+    _Miejsce gdzie(_Poslizg s) {
+      final t = math.min(math.max(teraz.difference(s.start).inMilliseconds / 1000 / czasPoslizgu, 0.0), 1.0);
+      return (
+        szerokosc: s.od.szerokosc + (s.cel.szerokosc - s.od.szerokosc) * t,
+        dlugosc: s.od.dlugosc + (s.cel.dlugosc - s.od.dlugosc) * t,
+      );
+    }
+
+    var stan = _poslizg[p.id] ?? _Poslizg(cel, cel, teraz);
+    if (stan.cel != cel) {
+      final teraz0 = gdzie(stan);
+      final daleko =
+          (teraz0.szerokosc - cel.szerokosc).abs() > 0.0045 || (teraz0.dlugosc - cel.dlugosc).abs() > 0.007;
+      stan = _Poslizg(daleko ? cel : teraz0, cel, teraz);
+    }
+    _poslizg[p.id] = stan;
+    final wynik = p.kopia();
+    final g = gdzie(stan);
+    wynik.szerokosc = g.szerokosc;
+    wynik.dlugosc = g.dlugosc;
     return wynik;
   }
 
@@ -339,14 +499,68 @@ class PojazdyNaZywo extends ChangeNotifier {
   void _przefiltruj() => _pokazKlatke();
 }
 
+typedef _Miejsce = ({double szerokosc, double dlugosc});
+
+/// Ostatnie pozycje pojazdu wzdłuż trasy i prędkość z nich – patrz RuchPojazdu.
 class _Ruch {
-  _Ruch(this.kierunekId, this.odczyty, this.predkosc);
+  _Ruch({
+    required this.kierunekId,
+    required this.odczyty,
+    required this.predkosc,
+    required this.miejsce,
+    required this.miejsceOd,
+    required this.miejsceDo,
+    required this.widziany,
+  });
 
   final String kierunekId;
-  final List<OdczytGPS> odczyty; // rosnąco po czasie, ostatni = najświeższy
-  final double predkosc; // m/s wzdłuż trasy
+
+  /// Tylko odczyty z NOWĄ pozycją – rosnąco po czasie, ostatni = najświeższy.
+  List<OdczytGPS> odczyty;
+  double predkosc; // m/s wzdłuż trasy
+
+  /// Ostatnia surowa pozycja GPS i od kiedy do kiedy ZTP ją podawało (ta sama pozycja z nowym czasem
+  /// to zwykle powtórzony odczyt – pojazd stoi dopiero, gdy trwa to minutę, RuchPojazdu.postojPo).
+  _Miejsce miejsce;
+  DateTime miejsceOd;
+  DateTime miejsceDo;
+
+  /// Kiedy pojazd był ostatnio w danych ZTP (przy krótkim zniknięciu nie tracimy historii ruchu).
+  DateTime widziany;
 
   OdczytGPS get ostatni => odczyty.last;
+
+  bool stoi(DateTime teraz) =>
+      miejsceDo.difference(miejsceOd).inMilliseconds / 1000 >= RuchPojazdu.postojPo &&
+      teraz.difference(miejsceDo).inMilliseconds / 1000 < RuchPojazdu.postojPo + 20;
+}
+
+/// Gdzie znacznik jest pokazany i z jaką prędkością jedzie.
+class _Pokazany {
+  _Pokazany({
+    required this.kierunekId,
+    required this.postep,
+    required this.predkosc,
+    required this.czas,
+    this.cel,
+    this.predkoscCelu = 0,
+  });
+
+  final String kierunekId;
+  final double postep;
+  final double predkosc;
+  final DateTime czas;
+  final double? cel;
+  final double predkoscCelu;
+}
+
+/// Ruch po prostej dla pojazdów bez trasy (patrz PojazdyNaZywo._poslizgTeraz).
+class _Poslizg {
+  _Poslizg(this.od, this.cel, this.start);
+
+  final _Miejsce od;
+  final _Miejsce cel;
+  final DateTime start;
 }
 
 /// Widoczny fragment mapy (środek ± pół rozpiętości, z zapasem) – patrz PojazdyNaZywo.obszar.
@@ -590,17 +804,39 @@ class ZnacznikPrzystanku extends StatelessWidget {
   final RodzajPojazdu rodzaj;
   final bool zaznaczony;
 
+  /// Rozmiar znacznika na mapie (Marker z alignment: topCenter – dół słupka wskazuje przystanek).
+  static double szerokosc(bool zaznaczony) => (zaznaczony ? 22 : 15) + 8;
+  static double wysokosc(bool zaznaczony) => (zaznaczony ? 22 : 15) + (zaznaczony ? 7 : 5) + 4;
+
+  /// Mały znak przystanku na słupku: kolorowa tabliczka z białą ikoną – tramwajowe fuksja, autobusowe zieleń
+  /// (kolory, których nie mają pojazdy ani utrudnienia). Od pojazdów odróżnia go też kształt: kwadrat na słupku.
   @override
   Widget build(BuildContext context) {
-    final r = zaznaczony ? 16.0 : 9.0;
-    return Center(
-      child: Container(
-        width: r,
-        height: r,
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(3),
-          border: Border.all(color: rodzaj.kolor(context), width: 2),
+    final kolor = rodzaj == RodzajPojazdu.tramwaj
+        ? KoloryZTP.przystanekTramwaj(context)
+        : KoloryZTP.przystanekAutobus(context);
+    final bok = zaznaczony ? 22.0 : 15.0;
+    return Semantics(
+      label: rodzaj == RodzajPojazdu.tramwaj ? 'Przystanek tramwajowy' : 'Przystanek autobusowy',
+      child: Padding(
+        padding: const EdgeInsets.only(left: 4, right: 4, top: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: bok,
+              height: bok,
+              decoration: BoxDecoration(
+                color: kolor,
+                borderRadius: BorderRadius.circular(3.5),
+                border: Border.all(color: Colors.white, width: 1.5),
+                boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 1.5, offset: Offset(0, 1))],
+              ),
+              child: Icon(rodzaj == RodzajPojazdu.tramwaj ? Icons.tram : Icons.directions_bus,
+                  size: zaznaczony ? 13 : 9, color: Colors.white),
+            ),
+            Container(width: 2, height: zaznaczony ? 7 : 5, color: kolor),
+          ],
         ),
       ),
     );

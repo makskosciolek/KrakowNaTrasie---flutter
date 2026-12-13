@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -579,6 +580,23 @@ String _opisBledu(Object error) {
 
 String komunikatBledu(Object error) {
   if (error is BladModelu) return error.localizedDescription;
+  // Błędy sieci – „brak internetu” tylko wtedy, gdy urządzenie naprawdę jest offline.
+  final siec = '$error'.toLowerCase();
+  if (siec.contains('failed host lookup') && siec.contains('errno = 7') ||
+      siec.contains('network is unreachable') ||
+      siec.contains('no address associated')) {
+    return 'Brak połączenia z internetem.';
+  }
+  if (siec.contains('connection reset') || siec.contains('connection closed')) {
+    return 'Połączenie zostało przerwane – próbujemy ponownie.';
+  }
+  if (error is TimeoutException ||
+      siec.contains('timed out') ||
+      siec.contains('connection refused') ||
+      siec.contains('handshake') ||
+      siec.contains('failed host lookup')) {
+    return 'Serwer nie odpowiada – próbujemy ponownie za chwilę.';
+  }
   final tekst = '$error ${_opisBledu(error)}'.toLowerCase();
   if (tekst.contains('invalid login credentials')) return 'Zły login/e-mail lub hasło.';
   if (tekst.contains('already registered')) return 'Konto z tym e-mailem już istnieje.';

@@ -29,7 +29,13 @@ class BazaZTPNaZywo {
       _prognozy(rodzaj),
     ]);
     final pozycje = GtfsRT.pozycje(wyniki[0] as Uint8List);
-    return polacz(rodzaj, rozklad, pozycje, wyniki[1] as List<PrognozaRT>, DateTime.now());
+    final lista = polacz(rodzaj, rozklad, pozycje, wyniki[1] as List<PrognozaRT>, DateTime.now());
+    // Kursy nieobecne w rozkładzie = ZTP najpewniej wydało nową wersję (trip_id znaczą już co innego).
+    final zGps = lista.where((p) => !p.szacowany && p.kurs != null).toList();
+    final nieznane = zGps.where((p) => p.kierunekId == null).length;
+    BazaZTP.sprawdzWersje(rodzaj,
+        pilne: zGps.isNotEmpty && nieznane >= BazaZTP.progNieznanychKursow * zGps.length);
+    return lista;
   }
 
   /// Prognozy z pamięci, jeśli mają < 60 s; inaczej świeże z ZTP. Gdy pobranie się nie uda,

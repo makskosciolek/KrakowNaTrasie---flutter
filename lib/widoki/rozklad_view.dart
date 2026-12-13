@@ -56,17 +56,17 @@ class _RozkladViewState extends State<RozkladView> {
   }
 
   Future<void> _wczytaj() async {
-    if (_rozklady[_rodzaj] != null) return;
     final r = _rodzaj;
+    // zawsze pytamy BazaZTP (z pamięci – natychmiast): mogła już podmienić rozkład na nową wersję ZTP
     final gotowy = BazaZTP.gotowy(r);
     if (gotowy != null) {
-      setState(() => _rozklady[r] = gotowy);
+      if (!identical(_rozklady[r], gotowy)) setState(() => _rozklady[r] = gotowy);
       return;
     }
     if (_blad != null) setState(() => _blad = null);
     try {
       final rozklad = await BazaZTP.rozklad(r);
-      if (mounted) setState(() => _rozklady[r] = rozklad);
+      if (mounted && !identical(_rozklady[r], rozklad)) setState(() => _rozklady[r] = rozklad);
     } catch (error) {
       if (mounted && r == _rodzaj) setState(() => _blad = komunikatBledu(error));
     }

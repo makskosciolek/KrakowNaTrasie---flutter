@@ -52,13 +52,10 @@ class _MyAppState extends State<MyApp> {
     // (W przeglądarce dopiero po wejściu w rozkład lub mapę – parsowanie autobusów
     // trwa tam dłużej i spowolniłoby ekran startowy.)
     if (!kIsWeb) {
-      () async {
-        for (final rodzaj in RodzajPojazdu.values) {
-          try {
-            await BazaZTP.rozklad(rodzaj);
-          } catch (_) {}
-        }
-      }();
+      // tramwaje i autobusy równolegle – mała paczka tramwajów nie czeka na 20 MB autobusów
+      for (final rodzaj in RodzajPojazdu.values) {
+        BazaZTP.rozklad(rodzaj).then((_) {}, onError: (_) {});
+      }
     }
   }
 

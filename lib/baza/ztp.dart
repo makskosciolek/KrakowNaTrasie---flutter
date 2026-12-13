@@ -2,7 +2,8 @@
 //
 // Aplikacja pobiera paczkę GTFS_KRK_T.zip (tramwaje) albo GTFS_KRK_A.zip (autobusy),
 // rozpakowuje ją, czyta pliki CSV i buduje z nich linie, kierunki, trasy i odjazdy.
-// ZIP trzymamy na dysku (odświeżany raz na dobę), gotowy rozkład – w pamięci.
+// ZIP trzymamy na dysku (nowa wersja sprawdzana na serwerze, podmiana także w trakcie dnia),
+// gotowy rozkład – w pamięci.
 //
 // Wersja WWW: serwer ZTP nie pozwala przeglądarkom pobierać plików (brak CORS),
 // więc paczki ZIP kopiuje na stronę GitHub Actions (folder ztp/), a dane na żywo
@@ -45,9 +46,11 @@ class BazaZTP {
     final zadanie = () async {
       try {
         final zip = await _pobierzZip(rodzaj);
+        _znacznikGotowego[rodzaj] = await platforma.wczytajZnacznik(_nazwa(rodzaj));
         // parsowanie trwa kilka sekund – na komputerze w osobnym wątku (isolate)
         final gotowy = await platforma.zbudujRozklad(zip, rodzaj);
         _gotowe[rodzaj] = gotowy;
+        _ostatnieSprawdzenie[rodzaj] = DateTime.now();
         return gotowy;
       } finally {
         _wTrakcie.remove(rodzaj);
@@ -55,6 +58,88 @@ class BazaZTP {
     }();
     _wTrakcie[rodzaj] = zadanie;
     return zadanie;
+  }
+
+  static String _nazwa(RodzajPojazdu rodzaj) => 'GTFS_KRK_${rodzaj.literaPliku}.zip';
+
+  /// Po tylu godzinach pobieramy nowy rozkład – w tle, a do tego czasu używamy zapisanego.
+  static const odswiezanieZipGodzin = 24;
+
+  /// Starszego niż tyle dni rozkładu nie pokazujemy – czekamy na nowy (chyba że serwer nie odpowiada).
+  static const maksWiekZipDni = 7;
+
+  // MARK: Nowa wersja rozkładu
+  //
+  // ZTP wydaje nowy rozkład także w środku dnia (np. 3.12 o 12:18), a identyfikatory kursów (trip_id)
+  // w nowej wersji oznaczają co innego: „block_976_trip_8” to w starej paczce 76, w nowej 70.
+  // Pojazdy na żywo zgłaszają już kursy z nowej wersji – ze starym rozkładem dostają złą linię i trasę
+  // (albo „?”, gdy kursu w starej paczce nie ma). Dlatego pytamy serwer (HEAD, bez pobierania),
+  // czy paczka się zmieniła: przy starcie i co 10 min, a od razu – gdy pojazdy zgłaszają nieznane kursy.
+  // (W przeglądarce pytamy o kopię paczki na naszej stronie – GitHub Actions odświeża ją co kilka godzin.)
+
+  /// Co ile sekund pytamy serwer o nową wersję rozkładu (gdy dane na żywo wyglądają dobrze).
+  static const sprawdzanieWersjiCoSekund = 600;
+
+  /// Gdy tyle (lub więcej) pojazdów z GPS zgłasza kurs, którego nie ma w rozkładzie – sprawdzamy od razu.
+  static const progNieznanychKursow = 0.05;
+  static final Map<RodzajPojazdu, DateTime> _ostatnieSprawdzenie = {};
+  static final Set<RodzajPojazdu> _wymiana = {};
+
+  /// Znacznik paczki, z której zbudowano rozkład w pamięci (paczka na dysku mogła się już zmienić w tle).
+  static final Map<RodzajPojazdu, String?> _znacznikGotowego = {};
+
+  /// Znacznik wersji paczki na serwerze (Last-Modified, a gdy go brak – ETag).
+  static String? _znacznik(http.BaseResponse? odpowiedz) {
+    if (odpowiedz == null || odpowiedz.statusCode != 200) return null;
+    return odpowiedz.headers['last-modified'] ?? odpowiedz.headers['etag'];
+  }
+
+  /// Adres paczki; `swiezy` – z dopiskiem, żeby przeglądarka nie podała kopii ze swojej pamięci.
+  static Uri _adresZip(RodzajPojazdu rodzaj, {bool swiezy = false}) {
+    final u = _adresPliku(_nazwa(rodzaj));
+    if (!kIsWeb || !swiezy) return u;
+    return u.replace(queryParameters: {'t': '${DateTime.now().millisecondsSinceEpoch}'});
+  }
+
+  /// Znacznik paczki obecnie na serwerze; null – serwer nie odpowiedział w `limit` sekund.
+  static Future<String?> _znacznikNaSerwerze(RodzajPojazdu rodzaj, int limit) async {
+    try {
+      final odp = await http.head(_adresZip(rodzaj, swiezy: true)).timeout(Duration(seconds: limit));
+      return _znacznik(odp);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Czy na serwerze jest inna paczka niż ta o znaczniku `mamy` (null – nie wiadomo, serwer nie odpowiada).
+  static Future<bool?> _jestNowaWersja(RodzajPojazdu rodzaj, String? mamy, int limit) async {
+    final naSerwerze = await _znacznikNaSerwerze(rodzaj, limit);
+    if (naSerwerze == null) return null;
+    return naSerwerze != mamy;
+  }
+
+  /// Wołane przy każdym pobraniu pojazdów: co 10 min (albo od razu, gdy `pilne`) sprawdza wersję
+  /// i w razie potrzeby pobiera nową paczkę i podmienia gotowy rozkład. Nie blokuje – działa w tle.
+  static void sprawdzWersje(RodzajPojazdu rodzaj, {bool pilne = false}) {
+    if (_gotowe[rodzaj] == null || _wTrakcie[rodzaj] != null || _wymiana.contains(rodzaj)) return;
+    final odstep = pilne ? 60 : sprawdzanieWersjiCoSekund; // pilne też nie częściej niż co minutę
+    final o = _ostatnieSprawdzenie[rodzaj];
+    if (o != null && DateTime.now().difference(o).inSeconds < odstep) return;
+    _ostatnieSprawdzenie[rodzaj] = DateTime.now();
+    _wymiana.add(rodzaj);
+    () async {
+      try {
+        if (await _jestNowaWersja(rodzaj, _znacznikGotowego[rodzaj], 10) != true) return;
+        final zip = await _pobierzZipZSerwera(rodzaj);
+        final nowy = await platforma.zbudujRozklad(zip, rodzaj);
+        _gotowe[rodzaj] = nowy;
+        _znacznikGotowego[rodzaj] = await platforma.wczytajZnacznik(_nazwa(rodzaj));
+      } catch (_) {
+        // zostaje dotychczasowy rozkład
+      } finally {
+        _wymiana.remove(rodzaj);
+      }
+    }();
   }
 
   /// Adres pliku ZTP. W przeglądarce: ZIP z tej samej strony (kopia z GitHub Actions),
@@ -69,24 +154,74 @@ class BazaZTP {
   /// Funkcja „ztp” ma wyłączone „Verify JWT” (dane ZTP są publiczne), więc klucz nie jest potrzebny.
   static Map<String, String> _naglowki(String plik) => const {};
 
-  /// ZIP z dysku (jeśli świeży), inaczej z serwera ZTP. Bez internetu – stara kopia.
+  /// ZIP z dysku, jeśli jest i serwer nie ma nowszej wersji (pytamy max 4 s – serwer ZTP potrafi nie
+  /// odpowiadać przez minutę), inaczej z serwera ZTP. Gdy serwer milczy, a zapisany jest sprzed doby –
+  /// nowy pobiera się w tle (i podmienia rozkład przez sprawdzWersje).
   static Future<Uint8List> _pobierzZip(RodzajPojazdu rodzaj) async {
-    final nazwa = 'GTFS_KRK_${rodzaj.literaPliku}.zip';
-    final swiezy = await platforma.wczytajZPamieci(nazwa, maksWiek: const Duration(hours: 24));
-    if (swiezy != null) return swiezy;
-
-    try {
-      final odp = await http.get(_adresPliku(nazwa));
-      if (odp.statusCode != 200) {
-        throw const NiepoprawneDane('Serwer ZTP nie zwrócił rozkładu.');
+    final nazwa = _nazwa(rodzaj);
+    final wiek = await platforma.wiekWPamieci(nazwa);
+    if (wiek != null && wiek < const Duration(days: maksWiekZipDni)) {
+      final dane = await platforma.wczytajZPamieci(nazwa);
+      if (dane != null) {
+        final nowa = await _jestNowaWersja(rodzaj, await platforma.wczytajZnacznik(nazwa), 4);
+        if (nowa == true) {
+          try {
+            return await _pobierzZipZSerwera(rodzaj);
+          } catch (_) {}
+        }
+        if (nowa == null && wiek > const Duration(hours: odswiezanieZipGodzin)) {
+          _pobierzZipZSerwera(rodzaj).ignore(); // w tle
+        }
+        return dane;
       }
-      await platforma.zapiszWPamieci(nazwa, odp.bodyBytes);
-      return odp.bodyBytes;
+    }
+    try {
+      return await _pobierzZipZSerwera(rodzaj);
     } catch (_) {
-      final stary = await platforma.wczytajZPamieci(nazwa); // offline – stara kopia
+      final stary = await platforma.wczytajZPamieci(nazwa); // offline / serwer nie działa – stara kopia
       if (stary != null) return stary;
       rethrow;
     }
+  }
+
+  /// Pobranie z serwera ZTP: do 3 prób, limit 20 s bez danych (zamiast czekania w nieskończoność), zapis na dysk.
+  static Future<Uint8List> _pobierzZipZSerwera(RodzajPojazdu rodzaj) async {
+    final nazwa = _nazwa(rodzaj);
+    Object ostatniBlad = TimeoutException('Serwer ZTP nie odpowiada');
+    for (var proba = 1; proba <= 3; proba++) {
+      final klient = http.Client();
+      try {
+        final odp = await klient
+            .send(http.Request('GET', _adresZip(rodzaj, swiezy: true)))
+            .timeout(const Duration(seconds: 20));
+        if (odp.statusCode != 200) {
+          throw const NiepoprawneDane('Serwer ZTP nie zwrócił rozkładu.');
+        }
+        final bajty = BytesBuilder(copy: false);
+        await for (final kawalek in odp.stream.timeout(const Duration(seconds: 20))) {
+          bajty.add(kawalek);
+        }
+        final dane = bajty.takeBytes();
+        if (dane.isEmpty) throw const NiepoprawneDane('Serwer ZTP nie zwrócił rozkładu.');
+        if (await platforma.zapiszWPamieci(nazwa, dane)) {
+          await platforma.zapiszZnacznik(nazwa, _znacznik(odp));
+        }
+        return dane;
+      } catch (blad) {
+        if (_brakInternetu(blad)) rethrow; // bez internetu nie ma sensu ponawiać
+        ostatniBlad = blad;
+        if (proba < 3) await Future<void>.delayed(Duration(seconds: proba * 2));
+      } finally {
+        klient.close();
+      }
+    }
+    throw ostatniBlad;
+  }
+
+  /// Urządzenie jest offline (a nie: serwer nie odpowiada).
+  static bool _brakInternetu(Object blad) {
+    final t = blad.toString().toLowerCase();
+    return t.contains('network is unreachable') || t.contains('no address associated');
   }
 
   /// Plik z danymi na żywo (zawsze świeży).

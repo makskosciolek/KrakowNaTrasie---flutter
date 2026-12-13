@@ -266,8 +266,10 @@ class _MapaViewState extends State<MapaView> {
                   for (final s in _widocznePrzystanki)
                     Marker(
                       point: LatLng(s.przystanek.polozenie.szerokosc, s.przystanek.polozenie.dlugosc),
-                      width: 24,
-                      height: 24,
+                      // dół słupka znaku wskazuje przystanek (Annotation z anchor: .bottom w wersji Swift)
+                      alignment: Alignment.topCenter,
+                      width: ZnacznikPrzystanku.szerokosc(s.id == _wybranyPrzystanekId),
+                      height: ZnacznikPrzystanku.wysokosc(s.id == _wybranyPrzystanekId),
                       child: GestureDetector(
                         onTap: () => setState(() {
                           _wybranyPojazdId = null;

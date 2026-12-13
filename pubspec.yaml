@@ -39,3 +39,5 @@ flutter:
   uses-material-design: true
   assets:
     - assets/obrazy/
+    # wyuczony model położenia pojazdów (z repo Swift: Zasoby/model_ruchu.json)
+    - assets/model_ruchu.json
