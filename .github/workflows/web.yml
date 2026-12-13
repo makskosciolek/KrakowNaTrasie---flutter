@@ -68,6 +68,9 @@ jobs:
           mkdir -p build/web-pages/ztp
           for f in GTFS_KRK_T.zip GTFS_KRK_A.zip; do
             curl -fsSL --retry 3 -o "build/web-pages/ztp/$f" "https://gtfs.ztp.krakow.pl/$f"
+            # Wersja paczki (skrót zawartości) – aplikacja sprawdza nią, czy jest nowy rozkład.
+            # Last-Modified/ETag z GitHub Pages zmieniają się przy każdym wdrożeniu, nawet gdy paczka ta sama.
+            sha256sum "build/web-pages/ztp/$f" | cut -c1-16 > "build/web-pages/ztp/$f.wersja"
           done
           ls -la build/web-pages/ztp
 
@@ -79,7 +82,7 @@ jobs:
           V="${GITHUB_SHA::8}"
           sed -i "s|\"main.dart.js\"|\"main.dart.js?v=$V\"|g" build/web/flutter_bootstrap.js
           sed -i "s|src=\"flutter_bootstrap.js\"|src=\"flutter_bootstrap.js?v=$V\"|" build/web/index.html
-          mkdir -p build/web/ztp && cp build/web-pages/ztp/*.zip build/web/ztp/
+          mkdir -p build/web/ztp && cp build/web-pages/ztp/* build/web/ztp/
           (cd build/web && zip -qr ../../KrakowNaTrasie-Web.zip .)
 
       - uses: actions/upload-pages-artifact@v3

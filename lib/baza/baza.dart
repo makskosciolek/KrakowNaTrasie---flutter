@@ -582,9 +582,13 @@ String komunikatBledu(Object error) {
   if (error is BladModelu) return error.localizedDescription;
   // Błędy sieci – „brak internetu” tylko wtedy, gdy urządzenie naprawdę jest offline.
   final siec = '$error'.toLowerCase();
-  if (siec.contains('failed host lookup') && siec.contains('errno = 7') ||
+  // Linux/Android: errno 7 / 101, macOS/iOS: errno 8 / 51, Windows: 11001 / 10051
+  if (siec.contains('failed host lookup') &&
+          (siec.contains('errno = 7') || siec.contains('errno = 8') || siec.contains('errno = 11001')) ||
       siec.contains('network is unreachable') ||
-      siec.contains('no address associated')) {
+      siec.contains('unreachable network') ||
+      siec.contains('no address associated') ||
+      siec.contains('no such host is known')) {
     return 'Brak połączenia z internetem.';
   }
   if (siec.contains('connection reset') || siec.contains('connection closed')) {

@@ -102,8 +102,18 @@ class BazaZTP {
   }
 
   /// Znacznik paczki obecnie na serwerze; null – serwer nie odpowiedział w `limit` sekund.
+  /// W przeglądarce: plik `.wersja` obok kopii paczki (skrót zawartości z web.yml) – Last-Modified i ETag
+  /// GitHub Pages zmieniają się przy każdym wdrożeniu strony, także gdy paczka jest ta sama.
   static Future<String?> _znacznikNaSerwerze(RodzajPojazdu rodzaj, int limit) async {
     try {
+      if (kIsWeb) {
+        final u = _adresZip(rodzaj, swiezy: true);
+        final odp = await http
+            .get(u.replace(path: '${u.path}.wersja'))
+            .timeout(Duration(seconds: limit));
+        final tekst = odp.body.trim();
+        return odp.statusCode == 200 && tekst.isNotEmpty && tekst.length <= 64 ? tekst : null;
+      }
       final odp = await http.head(_adresZip(rodzaj, swiezy: true)).timeout(Duration(seconds: limit));
       return _znacznik(odp);
     } catch (_) {
@@ -130,7 +140,7 @@ class BazaZTP {
     () async {
       try {
         if (await _jestNowaWersja(rodzaj, _znacznikGotowego[rodzaj], 10) != true) return;
-        final zip = await _pobierzZipZSerwera(rodzaj);
+        final zip = await _pobierzZipZSerwera(rodzaj, swiezy: true);
         final nowy = await platforma.zbudujRozklad(zip, rodzaj);
         _gotowe[rodzaj] = nowy;
         _znacznikGotowego[rodzaj] = await platforma.wczytajZnacznik(_nazwa(rodzaj));
@@ -166,7 +176,7 @@ class BazaZTP {
         final nowa = await _jestNowaWersja(rodzaj, await platforma.wczytajZnacznik(nazwa), 4);
         if (nowa == true) {
           try {
-            return await _pobierzZipZSerwera(rodzaj);
+            return await _pobierzZipZSerwera(rodzaj, swiezy: true);
           } catch (_) {}
         }
         if (nowa == null && wiek > const Duration(hours: odswiezanieZipGodzin)) {
@@ -185,14 +195,20 @@ class BazaZTP {
   }
 
   /// Pobranie z serwera ZTP: do 3 prób, limit 20 s bez danych (zamiast czekania w nieskończoność), zapis na dysk.
-  static Future<Uint8List> _pobierzZipZSerwera(RodzajPojazdu rodzaj) async {
+  /// W przeglądarce adres ma wersję paczki (?v=skrót): pamięć przeglądarki działa, ale nigdy nie poda
+  /// starej paczki pod nową wersją. Gdy wersji nie da się sprawdzić, `swiezy` pomija pamięć przeglądarki.
+  static Future<Uint8List> _pobierzZipZSerwera(RodzajPojazdu rodzaj, {bool swiezy = false}) async {
     final nazwa = _nazwa(rodzaj);
+    final wersjaWeb = kIsWeb ? await _znacznikNaSerwerze(rodzaj, 10) : null;
+    final adresZip = wersjaWeb == null
+        ? _adresZip(rodzaj, swiezy: swiezy)
+        : _adresZip(rodzaj).replace(queryParameters: {'v': wersjaWeb});
     Object ostatniBlad = TimeoutException('Serwer ZTP nie odpowiada');
     for (var proba = 1; proba <= 3; proba++) {
       final klient = http.Client();
       try {
         final odp = await klient
-            .send(http.Request('GET', _adresZip(rodzaj, swiezy: true)))
+            .send(http.Request('GET', adresZip))
             .timeout(const Duration(seconds: 20));
         if (odp.statusCode != 200) {
           throw const NiepoprawneDane('Serwer ZTP nie zwrócił rozkładu.');
@@ -204,7 +220,7 @@ class BazaZTP {
         final dane = bajty.takeBytes();
         if (dane.isEmpty) throw const NiepoprawneDane('Serwer ZTP nie zwrócił rozkładu.');
         if (await platforma.zapiszWPamieci(nazwa, dane)) {
-          await platforma.zapiszZnacznik(nazwa, _znacznik(odp));
+          await platforma.zapiszZnacznik(nazwa, kIsWeb ? wersjaWeb : _znacznik(odp));
         }
         return dane;
       } catch (blad) {
@@ -221,7 +237,11 @@ class BazaZTP {
   /// Urządzenie jest offline (a nie: serwer nie odpowiada).
   static bool _brakInternetu(Object blad) {
     final t = blad.toString().toLowerCase();
-    return t.contains('network is unreachable') || t.contains('no address associated');
+    return t.contains('network is unreachable') ||
+        t.contains('unreachable network') ||
+        t.contains('no address associated') ||
+        t.contains('nodename nor servname') ||
+        t.contains('no such host is known');
   }
 
   /// Plik z danymi na żywo (zawsze świeży).
