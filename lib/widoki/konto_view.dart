@@ -44,7 +44,6 @@ class _KontoViewState extends State<KontoView> {
   String? _blad;
 
   // stan rozwinięcia sekcji
-  bool _pokazDane = true;
   bool _pokazZgloszenia = false;
   bool _pokazAktywnosc = false;
   bool _pokazOsiagniecia = true;

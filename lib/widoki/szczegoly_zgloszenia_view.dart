@@ -12,7 +12,9 @@ import '../model/formatowanie_daty.dart';
 import '../model/zgloszenie.dart';
 import 'kolory.dart';
 import 'stan_aplikacji.dart';
+import 'udostepnianie_zgloszenia.dart';
 import 'wspolne.dart';
+import '../model/os_czasu_zgloszenia.dart';
 
 /// Szczegóły jednego zgłoszenia – po kliknięciu w wiersz na tablicy alertów.
 class SzczegolyZgloszeniaView extends StatefulWidget {
@@ -51,7 +53,9 @@ class _SzczegolyZgloszeniaViewState extends State<SzczegolyZgloszeniaView> {
     final kolor = z.typ.kolor(context);
     return Scaffold(
       backgroundColor: Kolory.tloAplikacji(context),
-      appBar: pasekTytulu(context, tytul: 'Linia ${z.linia}'),
+      appBar: pasekTytulu(context, tytul: 'Linia ${z.linia}', akcje: [
+        if (StanScope.of(context).zalogowany != null) PrzyciskUdostepnijZgloszenie(zgloszenie: z),
+      ]),
       body: RefreshIndicator(
         onRefresh: _odswiez,
         child: ListView(
@@ -126,7 +130,8 @@ class _SzczegolyZgloszeniaViewState extends State<SzczegolyZgloszeniaView> {
               WierszEtykiety(tytul: 'Podważenia', wartosc: '${z.liczbaPodwazen}'),
             ]),
 
-            _sekcjaGlosowania(context, z),
+            if (StanScope.of(context).mozeGlosowac) _sekcjaGlosowania(context, z),
+            if (StanScope.of(context).zalogowany != null) _sekcjaPrzebiegu(context, z),
             const SizedBox(height: 16),
           ],
         ),
@@ -163,6 +168,76 @@ class _SzczegolyZgloszeniaViewState extends State<SzczegolyZgloszeniaView> {
   }
 
   // MARK: - Głosowanie
+
+  /// Historia zgłoszenia: oś czasu (dodanie, głosy, komentarze, wygaśnięcie / odrzucenie).
+  Widget _sekcjaPrzebiegu(BuildContext context, Zgloszenie z) {
+    final zdarzenia = OsCzasuZgloszenia.zdarzenia(z);
+    Color kolorZdarzenia(RodzajZdarzenia r) => switch (r) {
+          RodzajZdarzenia.dodano => Kolory.marka(context),
+          RodzajZdarzenia.potwierdzono => Kolory.statusAktywne(context),
+          RodzajZdarzenia.podwazono => TypUtrudnienia.awaria.kolor(context),
+          RodzajZdarzenia.komentarz => Kolory.marka(context),
+          RodzajZdarzenia.wygasa || RodzajZdarzenia.wygaslo => Kolory.statusWygasle(context),
+          RodzajZdarzenia.odrzucono => Kolory.czerwony(context),
+        };
+    IconData ikonaZdarzenia(RodzajZdarzenia r) => switch (r) {
+          RodzajZdarzenia.dodano => Icons.add,
+          RodzajZdarzenia.potwierdzono => Icons.thumb_up,
+          RodzajZdarzenia.podwazono => Icons.thumb_down,
+          RodzajZdarzenia.komentarz => Icons.chat_bubble,
+          RodzajZdarzenia.wygasa => Icons.hourglass_bottom,
+          RodzajZdarzenia.wygaslo => Icons.timer_off,
+          RodzajZdarzenia.odrzucono => Icons.close,
+        };
+    return SekcjaListy(children: [
+      ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        title: const Text('Historia zgłoszenia'),
+        children: [
+          for (var i = 0; i < zdarzenia.length; i++)
+            Builder(builder: (context) {
+              final e = zdarzenia[i];
+              final kolor = kolorZdarzenia(e.rodzaj);
+              final planowane = e.jestPlanowane();
+              return Opacity(
+                opacity: planowane ? 0.7 : 1,
+                child: IntrinsicHeight(
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Column(children: [
+                      Container(width: 2, height: 8, color: i == 0 ? Colors.transparent : Colors.grey.withValues(alpha: 0.3)),
+                      Container(
+                        width: 26,
+                        height: 26,
+                        decoration: BoxDecoration(
+                            color: planowane ? kolor.withValues(alpha: 0.15) : kolor, shape: BoxShape.circle),
+                        child: Icon(ikonaZdarzenia(e.rodzaj), size: 14, color: planowane ? kolor : Colors.white),
+                      ),
+                      Expanded(
+                          child: Container(
+                              width: 2,
+                              color: i == zdarzenia.length - 1 ? Colors.transparent : Colors.grey.withValues(alpha: 0.3))),
+                    ]),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(top: 8, bottom: i == zdarzenia.length - 1 ? 0 : 14),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(e.rodzaj.nazwa, style: TextStyle(fontWeight: FontWeight.bold, color: kolor)),
+                          Text(e.opis),
+                          Text('${godzina(e.data)} · ${wzglednie(e.data)}',
+                              style: TextStyle(fontSize: 12, color: Kolory.drugorzedny(context))),
+                        ]),
+                      ),
+                    ),
+                  ]),
+                ),
+              );
+            }),
+          const SizedBox(height: 8),
+        ],
+      ),
+    ]);
+  }
 
   Widget _sekcjaGlosowania(BuildContext context, Zgloszenie z) {
     final stan = StanScope.of(context);

@@ -42,10 +42,12 @@ class BiletKMK {
   BiletKMK({String? id, this.nazwa = 'Bilet miesięczny', this.strefa = '', this.cena = '', DateTime? od, DateTime? doDaty})
       : id = id ?? DateTime.now().microsecondsSinceEpoch.toString(),
         od = od ?? DateTime.now(),
-        doDaty = doDaty ?? () {
-          final t = DateTime.now();
-          return DateTime(t.year, t.month + 1, t.day, t.hour, t.minute);
-        }();
+        doDaty = doDaty ?? _zaMiesiac();
+
+  static DateTime _zaMiesiac() {
+    final t = DateTime.now();
+    return DateTime(t.year, t.month + 1, t.day, t.hour, t.minute);
+  }
 
   String id;
   String nazwa;
