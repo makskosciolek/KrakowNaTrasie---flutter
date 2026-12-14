@@ -18,6 +18,7 @@ import '../model/formatowanie_daty.dart';
 import '../model/rozklad_jazdy.dart';
 import 'kolory.dart';
 import 'wspolne.dart';
+import '../model/ulubione.dart';
 
 // MARK: - 1. Wybór linii
 
@@ -226,7 +227,30 @@ class _LiniaRozkladViewState extends State<LiniaRozkladView> {
     final n = kierunek.przystanki.length;
     return Scaffold(
       backgroundColor: Kolory.tloAplikacji(context),
-      appBar: pasekTytulu(context, tytul: linia.toString()),
+      appBar: pasekTytulu(context, tytul: linia.toString(), akcje: [
+        ListenableBuilder(
+          listenable: Ulubione.wspolne,
+          builder: (context, _) {
+            final u = Ulubione.wspolne;
+            final obserwowana = u.linieDoPowiadomien.contains(linia.numer);
+            final ulubiona = u.czyUlubiona(linia.numer);
+            return Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(
+                tooltip: obserwowana ? 'Wycisz linię' : 'Obserwuj linię',
+                icon: Icon(obserwowana ? Icons.notifications : Icons.notifications_none),
+                onPressed: () => u.obserwuj(linia.numer, !obserwowana),
+              ),
+              IconButton(
+                tooltip: ulubiona ? 'Usuń z Moich linii' : 'Dodaj do Moich linii',
+                icon: Icon(ulubiona ? Icons.star : Icons.star_border,
+                    color: ulubiona ? Kolory.zloto(context) : Kolory.marka(context)),
+                onPressed: () =>
+                    u.przelacz(UlubionaLinia(numer: linia.numer, tramwaj: linia.rodzaj == RodzajPojazdu.tramwaj)),
+              ),
+            ]);
+          },
+        ),
+      ]),
       body: ListView(
         padding: const EdgeInsets.only(top: 16),
         children: [

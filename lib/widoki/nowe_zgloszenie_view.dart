@@ -1,6 +1,8 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'trasy_wspolne.dart' show WczytaneRozklady;
 
 import 'podpowiedzi.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -47,11 +49,12 @@ class _NoweZgloszenieViewState extends State<NoweZgloszenieView> {
   bool _szukanieLokalizacji = false;
 
   bool get _czyPoprawne =>
-      _linia.text.trim().isNotEmpty && _adres.text.trim().isNotEmpty && _punkt != null;
+      _liniaPoprawna && _adres.text.trim().isNotEmpty && _punkt != null;
 
   @override
   void initState() {
     super.initState();
+    WczytaneRozklady.wspolne.wczytaj().then((_) { if (mounted) setState(() {}); });
     // pytamy o lokalizację, żeby działał przycisk „moja lokalizacja”
     Lokalizacja.zapytajOZgode().then((_) async {
       final p = await Lokalizacja.ciche();
@@ -127,12 +130,26 @@ class _NoweZgloszenieViewState extends State<NoweZgloszenieView> {
           SekcjaListy(naglowek: 'Linia', children: [
             TextField(
               controller: _linia,
-              keyboardType: TextInputType.text,
               autocorrect: false,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(3)],
               onChanged: (_) => setState(() {}),
               style: const TextStyle(fontSize: 17),
               decoration: _bezRamki(context, 'Numer linii, np. 52'),
             ),
+            if (_linia.text.isNotEmpty && _znaneLinie != null && !_liniaPoprawna)
+              Text('Nie ma linii ${_linia.text} w rozkładzie ZTP Kraków.',
+                  style: TextStyle(fontSize: 13, color: Kolory.czerwony(context)))
+            else if (_linia.text.isNotEmpty && _znaneLinie != null)
+              Wrap(spacing: 6, runSpacing: 6, children: [
+                for (final l in WczytaneRozklady.wspolne.lista
+                    .expand((r) => r.linie)
+                    .where((l) => l.numer.startsWith(_linia.text) && l.numer != _linia.text)
+                    .take(15))
+                  ActionChip(
+                      label: Text(l.numer),
+                      onPressed: () => setState(() => _linia.text = l.numer)),
+              ]),
           ]),
           SekcjaListy(
             naglowek: 'Miejsce',
@@ -308,7 +325,27 @@ class _NoweZgloszenieViewState extends State<NoweZgloszenieView> {
     } catch (_) {}
   }
 
+  Set<String>? get _znaneLinie {
+    final l = WczytaneRozklady.wspolne.lista;
+    return l.isEmpty ? null : {for (final r in l) for (final x in r.linie) x.numer};
+  }
+
+  bool get _liniaPoprawna {
+    try {
+      Zgloszenie.sprawdzLinie(_linia.text, znane: _znaneLinie);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   void _wybierz(LatLng wsp) {
+    try {
+      Zgloszenie.sprawdzMiejsce(wsp.latitude, wsp.longitude);
+    } catch (e) {
+      setState(() => _blad = komunikatBledu(e)); // np. Tychy – poza obszarem ZTP, pinezki nie stawiamy
+      return;
+    }
     setState(() {
       _punkt = wsp;
       _blad = null;
@@ -368,6 +405,13 @@ class _NoweZgloszenieViewState extends State<NoweZgloszenieView> {
     final punkt = _punkt;
     if (punkt == null) {
       setState(() => _blad = 'Zaznacz miejsce na mapie.');
+      return;
+    }
+    try {
+      Zgloszenie.sprawdzLinie(_linia.text.trim(), znane: _znaneLinie);
+      Zgloszenie.sprawdzMiejsce(punkt.latitude, punkt.longitude);
+    } catch (e) {
+      setState(() => _blad = komunikatBledu(e));
       return;
     }
     setState(() => _zapisywanie = true);

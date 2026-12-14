@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'odzyskiwanie_hasla_view.dart';
 
 import '../baza/baza.dart';
 import 'elementy_formularza.dart';
@@ -126,7 +127,14 @@ class _LogowanieViewState extends State<LogowanieView> {
                 przezroczysty: !_wszystkoWpisane,
                 akcja: _zaloguj,
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 8),
+              Center(
+                child: TextButton(
+                  onPressed: () => przejdz(context, (_) => OdzyskiwanieHaslaView(emailLubLogin: _email.text)),
+                  child: const Text('Nie pamiętasz hasła?'),
+                ),
+              ),
+              const SizedBox(height: 16),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [

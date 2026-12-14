@@ -33,8 +33,44 @@ enum WarstwaMapy {
 /// Mapa Krakowa: aktywne zgłoszenia + pojazdy ZTP na żywo (tramwaje i autobusy) + przystanki.
 /// Stuknięcie w pinezkę = szczegóły zgłoszenia, w pojazd = karta z linią i opóźnieniem,
 /// w przystanek = najbliższe odjazdy. Po zgodzie na lokalizację mapa przybliża się na okolicę.
+/// Kurs z planu podróży do pokazania na mapie: pojazd (gdy jest w danych na żywo) albo przystanek wsiadania.
+class KursNaMapie {
+  const KursNaMapie({
+    required this.kurs,
+    required this.numer,
+    required this.tramwaj,
+    required this.przystanek,
+    required this.czas,
+    this.pokazPrzystanek = false,
+  });
+
+  final String kurs;
+  final String numer;
+  final bool tramwaj;
+  final PrzystanekZTP przystanek;
+  final DateTime czas;
+  final bool pokazPrzystanek;
+
+  KursNaMapie get celPrzystanku =>
+      KursNaMapie(kurs: kurs, numer: numer, tramwaj: tramwaj, przystanek: przystanek, czas: czas, pokazPrzystanek: true);
+
+  String get idPrzystanku => '${(tramwaj ? RodzajPojazdu.tramwaj : RodzajPojazdu.autobus).literaPliku}-${przystanek.id}';
+
+  static KursNaMapie? zEtapu(PrzejazdOdcinek? etap) {
+    final id = etap?.kurs;
+    if (etap == null || id == null || id.isEmpty) return null;
+    return KursNaMapie(
+        kurs: id, numer: etap.numerLinii, tramwaj: etap.tramwaj, przystanek: etap.skad, czas: etap.odjazd);
+  }
+
+  bool pasuje(Pojazd p) => p.kurs == kurs && p.linia == numer && p.jestTramwajem == tramwaj;
+}
+
 class MapaView extends StatefulWidget {
-  const MapaView({super.key});
+  const MapaView({super.key, this.szukany});
+
+  /// Kurs do odszukania (z planu podróży) – mapa przybliża się na pojazd albo przystanek.
+  final KursNaMapie? szukany;
 
   @override
   State<MapaView> createState() => _MapaViewState();
@@ -65,7 +101,65 @@ class _MapaViewState extends State<MapaView> {
   /// Numery linii pokazujemy dopiero po przybliżeniu (inaczej mapa to jedna plama).
   bool get _zblizona => _rozpietosc < 0.045;
 
-  List<Zgloszenie> get _aktywne => _zgloszenia.where((z) => z.jestAktywne).toList();
+  List<Zgloszenie> get _aktywne => _zgloszenia.where((z) => z.jestAktywne && _pasujeLinia(z.linia)).toList();
+
+  /// Filtr linii (puste = wszystkie).
+  final Set<String> _filtrLinii = {};
+  bool _pasujeLinia(String numer) => _filtrLinii.isEmpty || _filtrLinii.contains(numer);
+  bool _szukajKursu = true;
+  String? _znaleziony;
+
+  void _znajdzKurs() {
+    final cel = widget.szukany;
+    if (cel == null || cel.pokazPrzystanek || !_szukajKursu || !_pasujeLinia(cel.numer)) return;
+    final pasujace = _naZywo.pojazdy.where(cel.pasuje).toList();
+    if (pasujace.isEmpty) return;
+    final p = pasujace.firstWhere((x) => !x.szacowany, orElse: () => pasujace.first);
+    if (_znaleziony == p.id) return;
+    _znaleziony = p.id;
+    _wybranyPojazdId = p.id;
+    _wybranyPrzystanekId = null;
+    try {
+      _kamera.move(LatLng(p.szerokosc, p.dlugosc), 17);
+    } catch (_) {}
+  }
+
+  Future<void> _wybierzLinie() async {
+    final numery = {for (final p in _naZywo.pojazdy) p.linia, ..._filtrLinii}.toList()
+      ..sort((a, b) => (int.tryParse(a) ?? 9999).compareTo(int.tryParse(b) ?? 9999));
+    await showDialog<void>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, odswiez) => AlertDialog(
+          title: Text(_filtrLinii.isEmpty ? 'Wszystkie linie' : 'Wybrane: ${_filtrLinii.length}'),
+          content: SizedBox(
+            width: 320,
+            child: SingleChildScrollView(
+              child: numery.isEmpty
+                  ? const Text('Pobieram linie…')
+                  : Wrap(spacing: 8, runSpacing: 8, children: [
+                      for (final n in numery)
+                        FilterChip(
+                          label: Text(n),
+                          selected: _filtrLinii.contains(n),
+                          onSelected: (v) => odswiez(() => v ? _filtrLinii.add(n) : _filtrLinii.remove(n)),
+                        ),
+                    ]),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => odswiez(_filtrLinii.clear), child: const Text('Wyczyść')),
+            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Gotowe')),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      final cel = widget.szukany;
+      if (cel != null && !_pasujeLinia(cel.numer)) _szukajKursu = false;
+    });
+  }
 
   Pojazd? get _wybranyPojazd {
     if (!_warstwa.pokazPojazdy) return null;
@@ -101,11 +195,14 @@ class _MapaViewState extends State<MapaView> {
   List<Pojazd> get _widocznePojazdy {
     if (!_warstwa.pokazPojazdy) return const [];
     final r = _widoczny;
-    if (!_zblizona || r == null) return _naZywo.pojazdy;
+    if (!_zblizona || r == null) return _naZywo.pojazdy.where((p) => _pasujeLinia(p.linia)).toList();
     final srodek = r.center;
     final ds = (r.north - r.south).abs() * 0.75, dd = (r.east - r.west).abs() * 0.75;
     return _naZywo.pojazdy
-        .where((p) => (p.szerokosc - srodek.latitude).abs() < ds && (p.dlugosc - srodek.longitude).abs() < dd)
+        .where((p) =>
+            _pasujeLinia(p.linia) &&
+            (p.szerokosc - srodek.latitude).abs() < ds &&
+            (p.dlugosc - srodek.longitude).abs() < dd)
         .toList();
   }
 
@@ -114,7 +211,21 @@ class _MapaViewState extends State<MapaView> {
     super.initState();
     _naZywo.addListener(_odswiezWidok);
     _lokalizacja.addListener(_przyblizNaUzytkownika);
-    _lokalizacja.start(); // pierwszy raz: pytanie o zgodę
+    final cel = widget.szukany;
+    if (cel != null) {
+      _warstwa = WarstwaMapy.pojazdy;
+      if (cel.pokazPrzystanek) {
+        _szukajKursu = false;
+        _wybranyPrzystanekId = cel.idPrzystanku;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          try {
+            _kamera.move(LatLng(cel.przystanek.polozenie.szerokosc, cel.przystanek.polozenie.dlugosc), 17);
+          } catch (_) {}
+        });
+      }
+    } else {
+      _lokalizacja.start(); // pierwszy raz: pytanie o zgodę
+    }
     _pobierz();
     _naZywo.start(); // co 4 s nowe pozycje, ruch co 1 s; zatrzymuje się po wyjściu z mapy
   }
@@ -131,6 +242,7 @@ class _MapaViewState extends State<MapaView> {
   }
 
   void _odswiezWidok() {
+    _znajdzKurs();
     if (mounted) setState(() {});
   }
 
@@ -409,6 +521,10 @@ class _MapaViewState extends State<MapaView> {
           case 'odswiez':
             _pobierz();
             _naZywo.odswiez();
+          case 'linie':
+            _wybierzLinie();
+          case 'wszystkie':
+            setState(_filtrLinii.clear);
         }
       },
       itemBuilder: (_) => [
@@ -423,6 +539,16 @@ class _MapaViewState extends State<MapaView> {
           child: const Row(
               children: [Icon(Icons.directions_bus, size: 20), SizedBox(width: 8), Text('Autobusy na żywo')]),
         ),
+        const PopupMenuDivider(),
+        const PopupMenuItem(
+          value: 'linie',
+          child: Row(children: [Icon(Icons.filter_list, size: 20), SizedBox(width: 8), Text('Filtruj linie')]),
+        ),
+        if (_filtrLinii.isNotEmpty)
+          const PopupMenuItem(
+            value: 'wszystkie',
+            child: Row(children: [Icon(Icons.clear, size: 20), SizedBox(width: 8), Text('Wszystkie linie')]),
+          ),
         const PopupMenuDivider(),
         const PopupMenuItem(
           value: 'odswiez',
@@ -464,7 +590,8 @@ class _MapaViewState extends State<MapaView> {
                     const SizedBox(width: 8),
                     Flexible(
                       child: Text(
-                          'Na żywo · ${_naZywo.pojazdy.length} pojazdów · ${dwa(czas.hour)}:${dwa(czas.minute)}'),
+                          '${_filtrLinii.isEmpty ? '' : 'Linie ${(_filtrLinii.toList()..sort()).join(', ')} · '}'
+                          'Na żywo · ${_naZywo.pojazdy.where((p) => _pasujeLinia(p.linia)).length} pojazdów · ${dwa(czas.hour)}:${dwa(czas.minute)}'),
                     ),
                   ] else ...[
                     const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 2)),

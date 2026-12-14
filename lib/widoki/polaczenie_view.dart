@@ -10,6 +10,7 @@ import '../baza/planer_podrozy.dart';
 import '../model/rozklad_jazdy.dart';
 import '../model/ulubione.dart';
 import 'kolory.dart';
+import 'mapa_view.dart' show MapaView, KursNaMapie;
 import 'trasy_wspolne.dart';
 import 'ulubione_view.dart' show DodajPolaczenieView;
 import 'wspolne.dart';
@@ -544,6 +545,34 @@ class _SzczegolyPodrozyViewState extends State<SzczegolyPodrozyView> {
     final drugorzedny = TextStyle(fontSize: 12, color: Kolory.drugorzedny(context));
     return Scaffold(
       appBar: pasekTytulu(context, tytul: '${godzinaMinuta(podroz.odjazd)} – ${godzinaMinuta(podroz.przyjazd)}'),
+      bottomNavigationBar: () {
+        final cel = KursNaMapie.zEtapu(podroz.przejazdy.isEmpty ? null : podroz.przejazdy.first);
+        if (cel == null) return null;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 8, 24, 10),
+            child: Row(children: [
+              Expanded(
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), backgroundColor: Kolory.markaCiemny),
+                  onPressed: () => przejdz(context, (_) => MapaView(szukany: cel)),
+                  icon: Icon(cel.tramwaj ? Icons.tram : Icons.directions_bus),
+                  label: Text(cel.tramwaj ? 'Tramwaj' : 'Autobus'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+                  onPressed: () => przejdz(context, (_) => MapaView(szukany: cel.celPrzystanku)),
+                  icon: const Icon(Icons.place_outlined),
+                  label: const Text('Przystanek'),
+                ),
+              ),
+            ]),
+          ),
+        );
+      }(),
       body: ListView(padding: const EdgeInsets.fromLTRB(20, 12, 20, 100), children: [
         // podsumowanie
         if (podroz.odjazd.isBefore(_teraz.subtract(const Duration(seconds: 30))))
