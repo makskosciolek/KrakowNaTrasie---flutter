@@ -19,7 +19,11 @@ import '../model/osiagniecia.dart';
 import '../model/uzytkownicy.dart';
 import 'kolory.dart';
 import 'stan_aplikacji.dart';
+import 'profil_konta.dart';
+import 'szczegoly_zgloszenia_view.dart';
+import 'ustawienia_powiadomien_view.dart';
 import 'wspolne.dart';
+import '../model/zgloszenie.dart';
 
 // Dane pobiera BazaKonta (baza.dart), statystyki liczy model.
 
@@ -43,7 +47,7 @@ class _KontoViewState extends State<KontoView> {
   bool _pokazDane = true;
   bool _pokazZgloszenia = false;
   bool _pokazAktywnosc = false;
-  bool _pokazOsiagniecia = false;
+  bool _pokazOsiagniecia = true;
 
   @override
   void initState() {
@@ -99,29 +103,29 @@ class _KontoViewState extends State<KontoView> {
                     ),
                   ]),
 
-                // 1. Dane konta
-                _sekcjaRozwijana(
-                  context,
-                  tytul: 'Dane konta',
-                  ikona: Icons.badge,
-                  rozwinieta: _pokazDane,
-                  zmiana: (v) => setState(() => _pokazDane = v),
-                  wiersze: [
-                    WierszEtykiety(tytul: 'Login', wartosc: konto.login, ikona: Icons.alternate_email),
-                    WierszEtykiety(tytul: 'E-mail', wartosc: dane?.email ?? '—', ikona: Icons.email),
-                    WierszEtykiety(tytul: 'Rola', wartosc: konto.etykietaRoli(), ikona: Icons.person),
-                    WierszEtykiety(
-                        tytul: 'Zweryfikowany',
-                        wartosc: konto.jestZweryfikowany ? 'Tak' : 'Nie',
-                        ikona: Icons.verified_outlined),
-                    WierszEtykiety(
-                        tytul: 'Waga głosu', wartosc: '×${konto.wagaGlosu()}', ikona: Icons.scale),
-                    WierszEtykiety(
-                        tytul: 'Konto od',
-                        wartosc: konto.utworzono == null ? '—' : dataDluga(konto.utworzono!),
-                        ikona: Icons.calendar_today),
-                  ],
-                ),
+                // Powiadomienia
+                SekcjaListy(children: [
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.notifications_active, color: Kolory.marka(context)),
+                    title: const Text('Powiadomienia', style: TextStyle(fontWeight: FontWeight.w600)),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => przejdz(context, (_) => const UstawieniaPowiadomienView()),
+                  ),
+                ]),
+
+                // Weryfikacja zawodowa (kierowca / motorniczy)
+                if (konto.id != null && konto is! Kierowca)
+                  SekcjaListy(children: [
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.badge, size: 28, color: Kolory.marka(context)),
+                      title: const Text('Jesteś kierowcą lub motorniczym?', style: TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: const Text('Wypełnij formularz lub sprawdź status wniosku'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => przejdz(context, (_) => WeryfikacjaKierowcy(id: konto.id!)),
+                    ),
+                  ]),
 
                 // 2. Moje zgłoszenia
                 _sekcjaRozwijana(
@@ -132,21 +136,12 @@ class _KontoViewState extends State<KontoView> {
                   rozwinieta: _pokazZgloszenia,
                   zmiana: (v) => setState(() => _pokazZgloszenia = v),
                   wiersze: [
-                    WierszEtykiety(
-                        tytul: 'Wszystkie',
-                        wartosc: '${dane?.zgloszenia.length ?? 0}',
-                        ikona: Icons.description),
-                    WierszEtykiety(
-                        tytul: 'Aktywne teraz',
-                        wartosc: '${dane?.aktywneZgloszenia ?? 0}',
-                        ikona: Icons.sensors),
+                    _linkHistorii(context, 'Wszystkie', Icons.history, Kolory.marka(context), dane?.zgloszenia ?? const []),
+                    _linkHistorii(context, 'Aktywne teraz', Icons.sensors, Kolory.marka(context),
+                        (dane?.zgloszenia ?? const <Zgloszenie>[]).where((z) => z.jestAktywne).toList()),
                     for (final typ in TypUtrudnienia.values)
-                      WierszEtykiety(
-                        tytul: typ.nazwa,
-                        ikona: typ.ikona, // z kolory.dart
-                        kolorIkony: typ.kolor(context),
-                        wartosc: '${dane?.zgloszeniaWgTypu[typ] ?? 0}',
-                      ),
+                      _linkHistorii(context, typ.nazwa, typ.ikona, typ.kolor(context),
+                          (dane?.zgloszenia ?? const <Zgloszenie>[]).where((z) => z.typ == typ).toList()),
                   ],
                 ),
 
@@ -264,14 +259,80 @@ class _KontoViewState extends State<KontoView> {
 
   // MARK: Nagłówek
 
+  Widget _linkHistorii(BuildContext context, String nazwa, IconData ikona, Color kolor, List<Zgloszenie> lista) {
+    return InkWell(
+      onTap: _dane == null
+          ? null
+          : () => przejdz(
+              context,
+              (c) => Scaffold(
+                    appBar: pasekTytulu(c, tytul: nazwa == 'Wszystkie' ? 'Historia zgłoszeń' : nazwa),
+                    body: lista.isEmpty
+                        ? PustyWidok(tytul: 'Brak zgłoszeń', ikona: ikona)
+                        : ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 120), children: [
+                            for (final z in (List.of(lista)..sort((a, b) => b.dataDodania.compareTo(a.dataDodania))))
+                              Card(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                child: InkWell(
+                                  onTap: () => przejdz(c, (_) => SzczegolyZgloszeniaView(zgloszenie: z)),
+                                  child: Padding(padding: const EdgeInsets.all(12), child: _wierszHistorii(c, z)),
+                                ),
+                              ),
+                          ]),
+                  )),
+      child: WierszEtykiety(tytul: nazwa, wartosc: '${lista.length}', ikona: ikona, kolorIkony: kolor),
+    );
+  }
+
+  Widget _wierszHistorii(BuildContext context, Zgloszenie z) {
+    final drugorzedny = TextStyle(fontSize: 11, color: Kolory.drugorzedny(context));
+    final kolorStatusu = z.jestAktywne ? Kolory.statusAktywne(context) : Kolory.statusWygasle(context);
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Container(
+        width: 32,
+        height: 32,
+        decoration: BoxDecoration(color: z.typ.kolor(context), borderRadius: BorderRadius.circular(8)),
+        child: Icon(z.typ.ikona, color: Colors.white, size: 18),
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(
+                child: Text('${z.typ.nazwa} · linia ${z.linia}', style: const TextStyle(fontWeight: FontWeight.bold))),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                  color: kolorStatusu.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(10)),
+              child: Text(z.jestAktywne ? 'Aktywne' : z.status.nazwa,
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: kolorStatusu)),
+            ),
+          ]),
+          Text(z.adres, maxLines: 1, style: TextStyle(fontSize: 12, color: Kolory.drugorzedny(context))),
+          if (z.opis.isNotEmpty) Text(z.opis, maxLines: 2, style: const TextStyle(fontSize: 12)),
+          const SizedBox(height: 4),
+          Wrap(spacing: 10, children: [
+            Text('📅 ${dataICzas(z.dataDodania)}', style: drugorzedny),
+            Text('👍 ${z.liczbaPotwierdzen}', style: drugorzedny),
+            Text('👎 ${z.liczbaPodwazen}', style: drugorzedny),
+            if (z.jestZweryfikowane) Icon(Icons.verified, size: 12, color: Kolory.marka(context)),
+          ]),
+        ]),
+      ),
+    ]);
+  }
+
   Widget _naglowek(BuildContext context, Uzytkownik konto) {
     final marka = Kolory.marka(context);
     return SekcjaListy(children: [
-      Padding(
+      InkWell(
+        onTap: () => przejdz(
+            context, (_) => ProfilKonta(konto: konto, email: _dane?.email ?? '', odswiez: _zaladuj)),
+        child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(
           children: [
-            Icon(Icons.account_circle, size: 64, color: marka),
+            AwatarKonta(konto: konto, rozmiar: 60),
             const SizedBox(width: 16),
             Expanded(
               child: Column(
@@ -310,6 +371,7 @@ class _KontoViewState extends State<KontoView> {
             ),
           ],
         ),
+      ),
       ),
     ]);
   }
@@ -457,6 +519,8 @@ class _KontoViewState extends State<KontoView> {
         _dane = d;
         _blad = null;
       });
+      final stan = StanScope.read(context);
+      if (stan.zalogowany?.id == id) stan.zalogowany = d.uzytkownik;
     } catch (error) {
       if (mounted) setState(() => _blad = komunikatBledu(error)); // z baza.dart
     }

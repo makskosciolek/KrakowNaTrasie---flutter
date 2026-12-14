@@ -56,17 +56,19 @@ class _ElementPaska {
 
 const _pasek = [
   _ElementPaska('Start', Icons.home, ids: ['pasek_start', 'ekran_start'],
-      'Ekran główny: ile jest teraz utrudnień w Krakowie, pole „Rozkład jazdy” i kafelki „Na skróty”.'),
+      'Mój dojazd: najbliższy odjazd ulubionej trasy, „Dokąd jedziesz?”, skróty Rozkład / Bilety / Parking, '
+          'moje połączenia i utrudnienia w Krakowie. Konto – pod awatarem w prawym górnym rogu.'),
   _ElementPaska('Mapa', Icons.map, ids: ['pasek_mapa', 'mapa'],
-      'Mapa Krakowa: utrudnienia (pinezki) i tramwaje oraz autobusy ZTP na żywo. Kliknij pojazd albo przystanek.'),
+      'Mapa Krakowa: utrudnienia (pinezki) i tramwaje oraz autobusy ZTP na żywo. Kliknij pojazd albo przystanek. '
+          'Przełącznik „Parkowanie” – strefy płatnego parkowania, cennik i parkomaty.'),
   _ElementPaska('Nowe', Icons.add, ids: ['plus', 'nowe_zgloszenie'],
       'Plusik = NOWE ZGŁOSZENIE. Otwiera formularz: rodzaj utrudnienia, linia, miejsce na mapie i opis. '
-          'Dostępny po zalogowaniu (gość widzi go wyszarzonego).',
+          'Dostępny po zalogowaniu (gość go nie widzi).',
       plus: true),
+  _ElementPaska('Trasy', Icons.alt_route, ids: ['pasek_trasy'],
+      'Trasy: ulubione połączenia „skąd → dokąd” z przesiadkami i ulubione linie z najbliższymi odjazdami.'),
   _ElementPaska('Alerty', Icons.view_list, ids: ['pasek_alerty', 'alerty'],
       'Tablica alertów: lista zgłoszeń z filtrem Aktywne / Wszystkie. Kliknij zgłoszenie, żeby je ocenić.'),
-  _ElementPaska('Konto', Icons.person, ids: ['pasek_konto', 'konto'],
-      'Moje konto: dane, moje zgłoszenia, aktywność, reputacja, osiągnięcia z paskiem postępu i wylogowanie.'),
 ];
 
 // MARK: - Treść zakładek
@@ -97,13 +99,24 @@ const _zakladki = [
             'Zatwierdź przyciskiem „Dodaj” w prawym górnym rogu.',
           ],
           wskazowka: 'Plusik działa po zalogowaniu. Gość (Pasażer) może tylko przeglądać.'),
-      _Punkt('Start – ekran główny', 'Pierwsza zakładka po zalogowaniu.', Icons.home_outlined,
+      _Punkt('Start – Mój dojazd', 'Pierwsza zakładka (także dla gościa).', Icons.home_outlined,
           ids: ['pasek_start', 'ekran_start'],
           kroki: [
-            'Karta „TERAZ W KRAKOWIE” – ile utrudnień jest aktywnych w tej chwili.',
-            'Pole „Rozkład jazdy” – otwiera rozkład ZTP.',
-            '„Na skróty” – Tablica alertów i Nowe zgłoszenie jednym kliknięciem.',
+            '„Dokąd jedziesz?” – wyszukaj połączenie, także z przesiadkami (do 2).',
+            'Granatowa karta – najbliższy odjazd pierwszej ulubionej trasy; przy utrudnieniu na trasie podpowiada trasę bez tej linii.',
+            'Skróty: Rozkład, Bilety (bilety KMK i parkingowy), Parking (strefy płatnego parkowania).',
+            '„Moje połączenia” – pozostałe ulubione trasy i linie; „TERAZ W KRAKOWIE” – liczba utrudnień.',
+            'Dzwonek – powiadomienia, awatar – moje konto (gość: „Zaloguj”).',
           ]),
+      _Punkt('Trasy – ulubione połączenia', 'Zakładka „Trasy” na dolnym pasku.', Icons.alt_route,
+          ids: ['pasek_trasy'],
+          kroki: [
+            '„+” – dodaj połączenie (skąd → dokąd, opcjonalnie drugi przystanek startowy) albo linię.',
+            'Połączenie pokazuje 3 najbliższe podróże; „Wszystkie” – pełna lista z filtrem tramwaje/autobusy.',
+            'Kliknij podróż – plan z przystankami, przesiadkami i przejściami pieszymi.',
+            'Linia – kolumny kierunków z najbliższymi odjazdami; „Edytuj” zmienia odcinek od–do.',
+          ],
+          wskazowka: 'Linie z ulubionych tras są obserwowane – nowe utrudnienia na nich pokażą się na dole ekranu.'),
       _Punkt('Rozkład jazdy', 'Oficjalny rozkład ZTP Kraków dla każdej linii i przystanku.', Icons.schedule,
           ids: ['rozklad'],
           kroki: [
@@ -140,10 +153,12 @@ const _zakladki = [
             '„Podważam” – to nieprawda albo już nieaktualne.',
           ],
           wskazowka: 'Głos kierowcy liczy się ×3, eksperta ×2. Potwierdzone zgłoszenia podnoszą reputację autora.'),
-      _Punkt('Konto', 'Ostatnia zakładka dolnego paska.', Icons.person_outline,
-          ids: ['pasek_konto', 'konto'],
+      _Punkt('Konto', 'Awatar w prawym górnym rogu Startu.', Icons.person_outline,
+          ids: ['konto'],
           kroki: [
-            'Kliknij sekcję (Dane konta, Moje zgłoszenia, Aktywność, Osiągnięcia), żeby ją rozwinąć.',
+            'Kliknij nagłówek z awatarem – profil: zdjęcie, login, e-mail.',
+            'Powiadomienia – obserwowane linie, cisza nocna, przypomnienia o biletach.',
+            'Moje zgłoszenia – historia z podziałem na rodzaje; Osiągnięcia z paskiem postępu.',
             'W Osiągnięciach widać pasek postępu i nagrody – wszystkie = status Eksperta.',
             'Na dole: „Wyloguj się”.',
           ]),

@@ -8,7 +8,6 @@ import 'kolory.dart';
 import 'logowanie_view.dart';
 import 'rejestracja_view.dart';
 import 'stan_aplikacji.dart';
-import 'gosc_view.dart';
 import 'wspolne.dart';
 
 /// Menu główne – odpowiednik pętli `while True` z main.py.
@@ -17,9 +16,9 @@ class ContentView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final uzytkownik = StanScope.of(context).zalogowany;
-    if (uzytkownik != null) {
-      return GlownyView(key: const ValueKey('glowny'), uzytkownik: uzytkownik); // zakładki + dolny pasek
+    final stan = StanScope.of(context);
+    if (stan.zalogowany != null || stan.gosc) {
+      return const GlownyView(key: ValueKey('glowny')); // zakładki + dolny pasek (zalogowany i gość)
     }
     return StosNawigacji(key: const ValueKey('start'), ekran: (_) => const EkranStartowy());
   }
@@ -126,11 +125,11 @@ class _EkranStartowyState extends State<EkranStartowy> {
                       ),
                     ),
 
-                    // Bez logowania = Pasażer: menu z rozkładem, mapą na żywo i tablicą alertów
+                    // Bez logowania = Pasażer: ten sam układ z zakładkami, bez zgłaszania
                     const SizedBox(height: 16),
                     TextButton(
                       style: TextButton.styleFrom(foregroundColor: Colors.white),
-                      onPressed: () => przejdz(context, (_) => const GoscView()),
+                      onPressed: () => StanScope.read(context).gosc = true,
                       child: const Text('Przeglądaj bez logowania',
                           style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                     ),

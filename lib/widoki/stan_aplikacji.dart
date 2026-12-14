@@ -30,8 +30,19 @@ class StanAplikacji extends ChangeNotifier {
   Uzytkownik? get zalogowany => _zalogowany;
   set zalogowany(Uzytkownik? u) {
     _zalogowany = u;
+    if (u == null) _gosc = false; // po wylogowaniu wracamy na ekran z logo (a nie do trybu gościa)
     notifyListeners();
   }
+
+  /// Gość wybrał „Przeglądaj bez logowania” – dostaje ten sam układ z zakładkami co zalogowany.
+  bool _gosc = false;
+  bool get gosc => _gosc;
+  set gosc(bool g) {
+    _gosc = g;
+    notifyListeners();
+  }
+
+  bool get mozeGlosowac => _zalogowany?.mozeGlosowac() ?? false;
 
   List<Powiadomienie> get powiadomienia => _powiadomienia;
   set powiadomienia(List<Powiadomienie> p) {
@@ -86,9 +97,32 @@ class StanAplikacji extends ChangeNotifier {
     await odswiezPowiadomienia();
   }
 
+  // MARK: Odzyskiwanie hasła
+
+  /// Krok 1: wysyła kod na e-mail konta. Zwraca adres, na który poszedł kod.
+  Future<String> wyslijKodResetu(String emailLubLogin) async {
+    final dane = emailLubLogin.trim();
+    if (dane.isEmpty) throw const NiepoprawneDane('Podaj e-mail albo login.');
+    final email = await BazaUzytkownikow.emailDla(dane);
+    await BazaUzytkownikow.wyslijKodResetu(email);
+    return email;
+  }
+
+  /// Krok 2: kod z e-maila + nowe hasło (te same reguły co przy rejestracji). Po sukcesie – zalogowany.
+  Future<void> ustawNoweHaslo(
+      {required String email, required String kod, required String haslo, required String powtorzoneHaslo}) async {
+    final cyfry = kod.replaceAll(RegExp(r'[^0-9]'), '');
+    if (cyfry.length < 6 || cyfry.length > 8) throw const NiepoprawneDane('Wpisz kod z e-maila (6–8 cyfr).');
+    rejestr.sprawdzHaslo(haslo);
+    if (haslo != powtorzoneHaslo) throw const NiepoprawneDane('Hasła nie są takie same.');
+    zalogowany = await BazaUzytkownikow.ustawNoweHaslo(email: email, kod: cyfry, haslo: haslo);
+    await odswiezPowiadomienia();
+  }
+
   Future<void> wyloguj() async {
     await BazaUzytkownikow.wyloguj();
     _zalogowany = null;
+    _gosc = false;
     _powiadomienia = [];
     notifyListeners();
   }

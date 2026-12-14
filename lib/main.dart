@@ -4,6 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'baza/baza.dart';
+import 'baza/pamiec.dart';
 import 'baza/sekrety.dart';
 import 'baza/ztp.dart';
 import 'model/rozklad_jazdy.dart';
@@ -33,6 +34,7 @@ Future<void> main() async {
   await BazaUzytkownikow.przygotujPamiec();
   // ulubione linie i połączenia zapisane na urządzeniu (ekran Start, „Trasy”)
   await Ulubione.wspolne.wczytaj();
+  await Pamiec.przygotuj(); // bilety, parkowanie, ustawienia
 
   runApp(const MyApp());
 }

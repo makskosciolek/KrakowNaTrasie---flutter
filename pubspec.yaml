@@ -29,6 +29,10 @@ dependencies:
   shared_preferences: ^2.3.2
   # Zdjęcie do formularza feedbacku (przeglądarka / Windows)
   image_picker: ^1.1.2
+  # Otwieranie linków i nawigacji pieszej (EKP, ZDMK, trasa do parkomatu / auta)
+  url_launcher: ^6.3.0
+  # Zmniejszenie zdjęcia profilowego do miniatury JPEG (czysty Dart – działa też w przeglądarce)
+  image: ^4.2.0
 
 dev_dependencies:
   flutter_test:
