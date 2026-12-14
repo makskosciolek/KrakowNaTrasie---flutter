@@ -3,6 +3,7 @@
 import 'dart:typed_data';
 
 import 'enumy.dart';
+import 'obszar_krakowa.dart';
 import 'uzytkownicy.dart';
 
 class Glos {
@@ -126,6 +127,27 @@ class Zgloszenie {
 
   void zmienStatus(StatusZgloszenia nowyStatus) {
     _status = nowyStatus;
+  }
+
+  // --- sprawdzanie przed dodaniem ---
+
+  /// Numer linii: same cyfry (1–3, w Krakowie: tramwaje 1–2, autobusy 3).
+  /// `znane` – numery linii z rozkładu ZTP; gdy podane, linia musi na nich być.
+  static void sprawdzLinie(String linia, {Set<String>? znane}) {
+    if (linia.isEmpty || linia.length > 3 || !RegExp(r'^[0-9]+$').hasMatch(linia)) {
+      throw const NiepoprawneDane('Numer linii może zawierać tylko cyfry (np. 52 albo 139).');
+    }
+    if (znane != null && !znane.contains(linia)) {
+      throw NiepoprawneDane('Nie ma linii $linia w rozkładzie ZTP Kraków.');
+    }
+  }
+
+  /// Miejsce zgłoszenia: tylko na obszarze komunikacji ZTP Kraków (ObszarKrakowa).
+  static void sprawdzMiejsce(double szerokosc, double dlugosc) {
+    if (!ObszarKrakowa.zawiera(szerokosc, dlugosc)) {
+      throw const NiepoprawneDane(
+          'Zgłoszenia można dodawać tylko tam, dokąd dojeżdża komunikacja miejska Krakowa (ZTP).');
+    }
   }
 
   @override

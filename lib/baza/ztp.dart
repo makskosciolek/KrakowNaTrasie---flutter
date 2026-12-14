@@ -20,6 +20,7 @@ import 'package:http/http.dart' as http;
 
 import '../model/enumy.dart';
 import '../model/rozklad_jazdy.dart';
+import '../model/ulubione.dart' show KolumnaLinii;
 import 'sekrety.dart';
 import 'ztp_platforma.dart' as platforma;
 
@@ -59,6 +60,34 @@ class BazaZTP {
     _wTrakcie[rodzaj] = zadanie;
     return zadanie;
   }
+
+  /// Tramwaje i autobusy naraz: każdy rozkład trafia do strumienia, gdy tylko jest gotowy
+  /// (mała paczka tramwajów nie czeka na 20 MB autobusów). Błędy pomijamy – strumień się kończy.
+  static Stream<RozkladZTP> kolejno() {
+    final kontroler = StreamController<RozkladZTP>();
+    var zostalo = RodzajPojazdu.values.length;
+    for (final r in RodzajPojazdu.values) {
+      rozklad(r).then((g) {
+        if (!kontroler.isClosed) kontroler.add(g);
+      }, onError: (_) {}).whenComplete(() {
+        zostalo--;
+        if (zostalo == 0) kontroler.close();
+      });
+    }
+    return kontroler.stream;
+  }
+
+  /// Oba rozkłady (te, które udało się wczytać) – czeka na oba; tramwaje pierwsze.
+  static Future<List<RozkladZTP>> wszystkie() async {
+    final wynik = await kolejno().toList();
+    return RozkladZTP.tramwajePierwsze(wynik);
+  }
+
+  /// Rozkłady już wczytane (bez czekania), tramwaje pierwsze.
+  static List<RozkladZTP> gotowe() => [
+        for (final r in RodzajPojazdu.values)
+          if (_gotowe[r] != null) _gotowe[r]!
+      ];
 
   static String _nazwa(RodzajPojazdu rodzaj) => 'GTFS_KRK_${rodzaj.literaPliku}.zip';
 
@@ -288,16 +317,40 @@ class InfoKursu {
 }
 
 // Wpisy trzymamy kompaktowo jako liczby (autobusów jest ~1,5 mln odjazdów).
-// Odjazd: (serwis * 2^20 + cel) * 2^12 + minuty  – mieści się w 2^52 (dokładnie także w przeglądarce).
-int _wpis(int serwis, int minuty, int cel) => (serwis * 1048576 + cel) * 4096 + minuty;
+// Odjazd: (serwis * 2^20 + kurs) * 2^12 + minuty  – mieści się w 2^52 (dokładnie także w przeglądarce).
+// Zamiast celu trzymamy numer kursu (cel jest w `celKursu`) – tyle samo pamięci, a da się
+// sprawdzić, dokąd i o której ten kurs dojeżdża (połączenia „skąd → dokąd”).
+int _wpis(int serwis, int minuty, int kurs) => (serwis * 1048576 + kurs) * 4096 + minuty;
 int _wpisMinuty(int w) => w % 4096;
-int _wpisCel(int w) => (w ~/ 4096) % 1048576;
+int _wpisKurs(int w) => (w ~/ 4096) % 1048576;
 int _wpisSerwis(int w) => w ~/ 4096 ~/ 1048576;
 
 // Plan kursu: przystanek * 2^12 + (minuty + 1)   (minuty = -1 → brak czasu)
 int _plan(int przystanek, int minuty) => przystanek * 4096 + (minuty + 1);
 int _planPrzystanek(int w) => w ~/ 4096;
 int _planMinuty(int w) => w % 4096 - 1;
+
+/// Numer przystanku (w `przystankiPoNumerze`) z wpisu planu kursu – dla planera podróży.
+int planPrzystanek(int wpis) => _planPrzystanek(wpis);
+
+/// Minuty od północy dnia rozkładowego z wpisu planu kursu (-1 = brak godziny) – dla planera podróży.
+int planMinuty(int wpis) => _planMinuty(wpis);
+
+/// Porównanie nazw jak w słowniku (polskie litery po swoich odpowiednikach: a < ą < b).
+int porownajPolsku(String a, String b) {
+  String klucz(String s) {
+    const polskie = {'ą': 'a~', 'ć': 'c~', 'ę': 'e~', 'ł': 'l~', 'ń': 'n~', 'ó': 'o~', 'ś': 's~', 'ź': 'z~', 'ż': 'z~~'};
+    final m = StringBuffer();
+    for (final r in s.toLowerCase().runes) {
+      final z = String.fromCharCode(r);
+      m.write(polskie[z] ?? z);
+    }
+    return m.toString();
+  }
+
+  final c = klucz(a).compareTo(klucz(b));
+  return c != 0 ? c : a.compareTo(b);
+}
 
 class RozkladZTP {
   RozkladZTP._({
@@ -313,6 +366,8 @@ class RozkladZTP {
     required List<String> idKursow,
     required List<int> serwisKursu,
     required List<Wspolrzedna> polozeniaPrzystankow,
+    required this.nazwyPrzystankow,
+    required this.przystankiPoNumerze,
     required List<int> kierunekKursu,
     required List<int> celKursu,
     required List<List<int>> planKursu,
@@ -370,6 +425,25 @@ class RozkladZTP {
 
   /// stop_id → linie i kierunki, które się na nim zatrzymują.
   final Map<String, List<LiniaIKierunek>> _kierunkiPrzystanku;
+
+  /// Nazwy słupków w kolejności numerów przystanków (te same numery co w planach kursów).
+  final List<String> nazwyPrzystankow;
+
+  /// Słupki w kolejności numerów przystanków (te same numery co w planach kursów).
+  final List<PrzystanekZTP> przystankiPoNumerze;
+
+  // Dane dla planera podróży z przesiadkami (baza/planer_podrozy.dart) – tylko do odczytu.
+  List<String> get idKursow => _idKursow;
+  List<int> get serwisKursu => _serwisKursu;
+  List<int> get kierunekKursu => _kierunekKursu;
+  List<int> get celKursu => _celKursu;
+
+  /// Plan każdego kursu: wpisy (planPrzystanek / planMinuty) w kolejności postojów.
+  List<List<int>> get planKursu => _planKursu;
+  List<String> get cele => _cele;
+  List<String> get idKierunkow => _idKierunkow;
+  List<String> get numerKierunku => _numerKierunku;
+  Set<int> aktywneSerwisy(DateTime dzien) => _aktywneSerwisy(dzien);
 
   /// Północ danego dnia (czas lokalny – aplikacja jest dla Krakowa).
   static DateTime poczatekDnia(DateTime d) => DateTime(d.year, d.month, d.day);
@@ -532,7 +606,7 @@ class RozkladZTP {
       if (czas != null) {
         odjazdyKierunkow[kursKierunek[biezacy]]
             .putIfAbsent(przystanek, () => <int>[])
-            .add(_wpis(kursSerwis[biezacy], czas, kursCel[biezacy]));
+            .add(_wpis(kursSerwis[biezacy], czas, biezacy));
       }
     });
     await przerwa();
@@ -672,6 +746,12 @@ class RozkladZTP {
       polozeniaPrzystankow: [
         for (final id in listaPrzystankow)
           przystanki[id]?.polozenie ?? const Wspolrzedna(szerokosc: 0, dlugosc: 0)
+      ],
+      nazwyPrzystankow: [for (final id in listaPrzystankow) przystanki[id]?.nazwa ?? ''],
+      przystankiPoNumerze: [
+        for (final id in listaPrzystankow)
+          przystanki[id] ??
+              PrzystanekZTP(id: id, nazwa: '', numerSlupka: '', polozenie: const Wspolrzedna(szerokosc: 0, dlugosc: 0))
       ],
       kierunekKursu: kursKierunek,
       celKursu: kursCel,
@@ -818,6 +898,32 @@ class RozkladZTP {
     return wynik;
   }
 
+  /// Wszystkie przystanki kursu z godziną planową i przewidywaną (planowa + opóźnienie) – do karty pojazdu.
+  /// Dzień rozkładowy (dziś albo wczoraj – kursy nocne) wybieramy ten, w którym kurs jest teraz w trasie.
+  List<PostojKursu> przebiegKursu(String tripId, DateTime teraz, int opoznienie) {
+    final i = _indeksKursu[tripId];
+    if (i == null) return const [];
+    final plan = [for (final x in _planKursu[i]) if (_planMinuty(x) >= 0) x];
+    if (plan.isEmpty) return const [];
+    final pierwszy = _planMinuty(plan.first), ostatni = _planMinuty(plan.last);
+    // odległość „teraz” od okna kursu (0 = w trakcie)
+    double odstep(DateTime polnoc) {
+      final m = (teraz.difference(polnoc).inMilliseconds / 1000 - opoznienie) / 60;
+      return math.max(math.max(pierwszy - m, m - ostatni), 0.0);
+    }
+
+    final dzis = poczatekDnia(teraz), wczoraj = dodajDni(dzis, -1);
+    final polnoc = odstep(wczoraj) < odstep(dzis) ? wczoraj : dzis;
+    return [
+      for (final w in plan)
+        PostojKursu(
+          nazwa: nazwyPrzystankow[_planPrzystanek(w)],
+          planowo: polnoc.add(Duration(minutes: _planMinuty(w))),
+          przewidywany: polnoc.add(Duration(minutes: _planMinuty(w), seconds: opoznienie)),
+        )
+    ];
+  }
+
   /// Numery linii zatrzymujących się na słupku (bez powtórzeń, w kolejności rozkładowej).
   List<LiniaZTP> liniePrzystanku(PrzystanekZTP p) {
     final widziane = <String>{};
@@ -834,8 +940,10 @@ class RozkladZTP {
       PrzystanekZTP p, DateTime teraz,
       {int ile = 8}) {
     final wynik = <({LiniaZTP linia, KierunekLinii kierunek, Odjazd odjazd})>[];
+    final kierunki = <String>{};
     for (final lk in _kierunkiPrzystanku[p.id] ?? const <LiniaIKierunek>[]) {
-      for (final o in najblizsze(lk.kierunek, p, teraz, ile: 3)) {
+      if (!kierunki.add(lk.kierunek.id)) continue;
+      for (final o in najblizsze(lk.kierunek, p, teraz, ile: ile)) {
         wynik.add((linia: lk.linia, kierunek: lk.kierunek, odjazd: o));
       }
     }
@@ -873,11 +981,87 @@ class RozkladZTP {
     return [
       for (final w in wybrane)
         Odjazd(
+          kurs: _idKursow[_wpisKurs(w)],
           minuty: _wpisMinuty(w),
           czas: polnoc.add(Duration(minutes: _wpisMinuty(w))),
-          cel: _cele[_wpisCel(w)],
+          cel: _cele[_celKursu[_wpisKurs(w)]],
         )
     ];
+  }
+
+  /// Odjazdy kolumny ulubionej linii – bez kursów skróconych, które nie dojeżdżają do wybranego przystanku.
+  List<Odjazd> odjazdyKolumny(KolumnaLinii kolumna, DateTime teraz) {
+    final lista = najblizsze(kolumna.kierunek, kolumna.start, teraz, ile: 1 << 30);
+    return lista.where((o) => podrozLinii(o, kolumna.start, kolumna.cel) != null).take(3).toList();
+  }
+
+  /// Odcinek od wybranego słupka do końca konkretnego kursu (albo do `cel`), również po północy.
+  PodrozZTP? podrozLinii(Odjazd o, PrzystanekZTP start, [PrzystanekZTP? cel]) {
+    final id = o.kurs;
+    if (id == null) return null;
+    final i = _indeksKursu[id];
+    final info = kurs(id);
+    final nr = _indeksPrzystanku[start.id];
+    if (i == null || info == null || nr == null) return null;
+    final plan = _planKursu[i];
+    final j = plan.indexWhere((x) => _planPrzystanek(x) == nr && _planMinuty(x) == o.minuty);
+    if (j < 0) return null;
+    int koniec;
+    if (cel != null) {
+      final numer = _indeksPrzystanku[cel.id];
+      if (numer == null) return null;
+      var indeks = -1;
+      for (var x = j + 1; x < plan.length; x++) {
+        if (_planPrzystanek(plan[x]) == numer && _planMinuty(plan[x]) >= 0) {
+          indeks = x;
+          break;
+        }
+      }
+      if (indeks < 0) return null;
+      koniec = indeks;
+    } else {
+      koniec = plan.length - 1;
+    }
+    final dalsze = [
+      for (var x = j + 1; x <= koniec; x++)
+        if (_planMinuty(plan[x]) >= o.minuty) plan[x]
+    ];
+    if (dalsze.isEmpty) return null;
+    final ostatni = dalsze.last;
+    final postoje = [
+      for (final wpis in dalsze.sublist(0, dalsze.length - 1))
+        () {
+          final p = przystankiPoNumerze[_planPrzystanek(wpis)];
+          return PostojPosredni(
+              polozenie: p.polozenie,
+              nazwa: p.nazwa,
+              numerSlupka: p.numerSlupka,
+              czas: o.czas.add(Duration(minutes: _planMinuty(wpis) - o.minuty)));
+        }()
+    ];
+    final etap = PrzejazdOdcinek(
+      kurs: id,
+      numerLinii: info.numerLinii,
+      rodzaj: rodzaj,
+      cel: o.cel,
+      kierunekId: info.kierunekId,
+      skad: start,
+      dokad: przystankiPoNumerze[_planPrzystanek(ostatni)],
+      odjazd: o.czas,
+      przyjazd: o.czas.add(Duration(minutes: _planMinuty(ostatni) - o.minuty)),
+      posrednie: postoje,
+    );
+    return PodrozZTP([OdcinekPrzejazd(etap)]);
+  }
+
+  /// Planowy przyjazd kursu na ostatni przystanek.
+  DateTime? przyjazdNaKoniec(Odjazd odjazd) {
+    final id = odjazd.kurs;
+    final i = id == null ? null : _indeksKursu[id];
+    if (i == null || _planKursu[i].isEmpty) return null;
+    final koniec = _planMinuty(_planKursu[i].last);
+    if (koniec <= odjazd.minuty) return null;
+    return odjazd.czas.add(Duration(minutes: koniec - odjazd.minuty));
   }
 
   /// Najbliższe `ile` odjazdów od chwili `teraz` (bierze pod uwagę wczorajsze kursy nocne i jutro).
@@ -891,6 +1075,137 @@ class RozkladZTP {
     wynik.sort((a, b) => a.czas.compareTo(b.czas));
     return wynik.take(ile).toList();
   }
+
+  // MARK: Połączenia „skąd → dokąd” (ulubione)
+  //
+  // Szukamy bez przesiadek: każdy słupek o nazwie `skad`, każda linia i kierunek, który tam staje
+  // i w którego (najczęstszym) przebiegu dalej jest przystanek o nazwie `dokad`. Potem dla każdego
+  // odjazdu sprawdzamy plan TEGO kursu (planKursu) – godzina przyjazdu jest dokładna dla kursu,
+  // a kursy skrócone (np. zjazd do zajezdni przed `dokad`) odpadają.
+
+  /// Nazwy przystanków (bez powtórzeń, posortowane po polsku) – do podpowiedzi przy wpisywaniu.
+  List<String> get nazwyPrzystankowPosortowane =>
+      przystanki.map((p) => p.nazwa).toSet().toList()..sort(porownajPolsku);
+
+  /// Kierunki z `skad` do `dokad` według przebiegu kierunku (bez godzin).
+  List<({LiniaZTP linia, KierunekLinii kierunek, PrzystanekZTP slupek})> _kandydaciPolaczenia(
+      String skad, String dokad) {
+    if (skad == dokad) return const [];
+    final wynik = <({LiniaZTP linia, KierunekLinii kierunek, PrzystanekZTP slupek})>[];
+    final widziane = <String>{};
+    for (final p in przystanki) {
+      if (p.nazwa != skad) continue;
+      for (final lk in _kierunkiPrzystanku[p.id] ?? const <LiniaIKierunek>[]) {
+        final trasa = lk.kierunek.przystanki;
+        final i = trasa.indexWhere((x) => x.id == p.id);
+        if (i < 0) continue;
+        var dalej = false;
+        for (var x = i + 1; x < trasa.length; x++) {
+          if (trasa[x].nazwa == dokad) {
+            dalej = true;
+            break;
+          }
+        }
+        if (!dalej || !widziane.add('${lk.kierunek.id}|${p.id}')) continue;
+        wynik.add((linia: lk.linia, kierunek: lk.kierunek, slupek: p));
+      }
+    }
+    return wynik;
+  }
+
+  /// Linie, którymi da się dojechać z `skad` do `dokad` bez przesiadki (do powiadomień i podglądu).
+  List<LiniaZTP> liniePolaczenia(String skad, String dokad) {
+    final widziane = <String>{};
+    final wynik = [
+      for (final k in _kandydaciPolaczenia(skad, dokad))
+        if (widziane.add(k.linia.id)) k.linia
+    ];
+    wynik.sort(LiniaZTP.porownaj);
+    return wynik;
+  }
+
+  /// Najbliższe odjazdy z przystanku `skad` (wszystkie słupki) do `dokad`, od chwili `teraz`
+  /// do `koniec` (null = bez limitu, czyli do końca jutrzejszego dnia rozkładowego), max `ile`.
+  List<OdjazdPolaczenia> polaczenia(String skad, String dokad, DateTime teraz, {DateTime? koniec, int ile = 40}) {
+    final kandydaci = _kandydaciPolaczenia(skad, dokad);
+    if (kandydaci.isEmpty) return const [];
+    final odChwili = teraz.subtract(const Duration(seconds: 30));
+    final wynik = <OdjazdPolaczenia>[];
+    for (var przesuniecie = -1; przesuniecie <= 1; przesuniecie++) {
+      final polnoc = poczatekDnia(dodajDni(teraz, przesuniecie));
+      final aktywne = _aktywneSerwisy(polnoc);
+      for (final c in kandydaci) {
+        final wpisy = _odjazdy[c.kierunek.id]?[c.slupek.id];
+        final nrSlupka = _indeksPrzystanku[c.slupek.id];
+        if (wpisy == null || nrSlupka == null) continue;
+        for (final w in wpisy) {
+          if (!aktywne.contains(_wpisSerwis(w))) continue;
+          final minuty = _wpisMinuty(w);
+          final czas = polnoc.add(Duration(minutes: minuty));
+          if (czas.isBefore(odChwili) || (koniec != null && czas.isAfter(koniec))) continue;
+          // plan tego kursu: ten postój i dalej pierwszy przystanek o nazwie `dokad`
+          final k = _wpisKurs(w);
+          final plan = _planKursu[k];
+          final j = plan.indexWhere((x) => _planPrzystanek(x) == nrSlupka && _planMinuty(x) == minuty);
+          if (j < 0) continue;
+          int? minutyCelu;
+          for (var x = j + 1; x < plan.length; x++) {
+            if (_planMinuty(plan[x]) >= 0 && nazwyPrzystankow[_planPrzystanek(plan[x])] == dokad) {
+              minutyCelu = _planMinuty(plan[x]);
+              break;
+            }
+          }
+          if (minutyCelu == null) continue;
+          wynik.add(OdjazdPolaczenia(
+            id: '${rodzaj.literaPliku}|$k|${polnoc.millisecondsSinceEpoch ~/ 1000}|${c.slupek.id}',
+            numerLinii: c.linia.numer,
+            rodzaj: rodzaj,
+            kierunekId: c.kierunek.id,
+            cel: _cele[_celKursu[k]],
+            slupek: c.slupek,
+            odjazd: czas,
+            przyjazd: polnoc.add(Duration(minutes: minutyCelu)),
+          ));
+        }
+      }
+    }
+    wynik.sort((a, b) => a.odjazd.compareTo(b.odjazd));
+    return wynik.take(ile).toList();
+  }
+
+  /// Połączenia z kilku rozkładów naraz (tramwaje + autobusy), posortowane po godzinie odjazdu.
+  static List<OdjazdPolaczenia> polaczeniaW(List<RozkladZTP> rozklady, String skad, String dokad, DateTime teraz,
+      {DateTime? koniec, int ile = 40}) {
+    final wszystkie = [
+      for (final r in rozklady) ...r.polaczenia(skad, dokad, teraz, koniec: koniec, ile: ile)
+    ]..sort((a, b) => a.odjazd.compareTo(b.odjazd));
+    return wszystkie.take(ile).toList();
+  }
+
+  /// Linie z kilku rozkładów obsługujące połączenie (tramwaje przed autobusami).
+  static List<LiniaZTP> liniePolaczeniaW(List<RozkladZTP> rozklady, String skad, String dokad) => [
+        for (final r in tramwajePierwsze(rozklady)) ...r.liniePolaczenia(skad, dokad)
+      ];
+
+  /// Nazwy przystanków ze wszystkich rozkładów (bez powtórzeń, posortowane).
+  static List<String> nazwyPrzystankowW(List<RozkladZTP> rozklady) =>
+      {for (final r in rozklady) ...r.nazwyPrzystankowPosortowane}.toList()..sort(porownajPolsku);
+
+  /// Linia o numerze z któregoś z rozkładów.
+  static ({LiniaZTP linia, RozkladZTP rozklad})? liniaW(String numer, List<RozkladZTP> rozklady) {
+    for (final r in rozklady) {
+      for (final l in r.linie) {
+        if (l.numer == numer) return (linia: l, rozklad: r);
+      }
+    }
+    return null;
+  }
+
+  /// Tramwaje przed autobusami (kolejność list i wyników).
+  static List<RozkladZTP> tramwajePierwsze(List<RozkladZTP> rozklady) => [
+        ...rozklady.where((r) => r.rodzaj == RodzajPojazdu.tramwaj),
+        ...rozklady.where((r) => r.rodzaj != RodzajPojazdu.tramwaj),
+      ];
 }
 
 // MARK: - CSV (szybki parser bajtowy – stop_times.txt autobusów ma ~120 MB)

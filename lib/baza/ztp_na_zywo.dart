@@ -55,11 +55,18 @@ class BazaZTPNaZywo {
     }
   }
 
-  /// Łączy pozycje GPS z prognozami ZTP (osobno od pobierania – żeby dało się to przetestować).
-  static List<Pojazd> polacz(RodzajPojazdu rodzaj, RozkladZTP rozklad, List<PozycjaRT> pozycje,
-      List<PrognozaRT> prognozy, DateTime teraz) {
+  /// Opóźnienia kursów (trip_id → sekundy) z prognoz ZTP – do odjazdów ulubionych na ekranie Start.
+  static Future<Map<String, int>> opoznieniaKursowZTP(RozkladZTP rozklad) async {
+    try {
+      return opoznieniaKursow(rozklad, await _prognozy(rozklad.rodzaj));
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  static Map<String, int> opoznieniaKursow(RozkladZTP rozklad, List<PrognozaRT> prognozy) {
     // 1. Opóźnienia z TripUpdates
-    var opoznienia = <String, int>{};
+    final opoznienia = <String, int>{};
     for (final t in prognozy) {
       final d = t.opoznienie;
       final stop = t.przystanek, czas = t.przewidywany;
@@ -74,7 +81,13 @@ class BazaZTPNaZywo {
     }
 
     // Opóźnienie > 2 h to błąd danych (np. pojazd z kursem z innego dnia) – traktujemy jak brak danych.
-    opoznienia = Map.fromEntries(opoznienia.entries.where((e) => e.value.abs() <= 2 * 3600));
+    return Map.fromEntries(opoznienia.entries.where((e) => e.value.abs() <= 2 * 3600));
+  }
+
+  /// Łączy pozycje GPS z prognozami ZTP (osobno od pobierania – żeby dało się to przetestować).
+  static List<Pojazd> polacz(RodzajPojazdu rodzaj, RozkladZTP rozklad, List<PozycjaRT> pozycje,
+      List<PrognozaRT> prognozy, DateTime teraz) {
+    final opoznienia = opoznieniaKursow(rozklad, prognozy);
 
     // 2. Pojazdy z GPS (z poprawką kursu, gdy pojazd zgłasza nie ten kurs – patrz KorektaKursow)
     final korekty = KorektaKursow(rozklad, pozycje, opoznienia, teraz);

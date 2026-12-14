@@ -41,3 +41,6 @@ flutter:
     - assets/obrazy/
     # wyuczony model położenia pojazdów (z repo Swift: Zasoby/model_ruchu.json)
     - assets/model_ruchu.json
+    # strefy płatnego parkowania i parkomaty (Kraków, z repo Swift: Zasoby/*.json)
+    - assets/Granice_Stref_2026.json
+    - assets/Parkomaty_Ewidencja.json

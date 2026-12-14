@@ -308,6 +308,31 @@ class BazaUzytkownikow {
     return pobierzProfil(sesja.user!.id);
   }
 
+  // MARK: Odzyskiwanie hasła
+  // Supabase wysyła e-mail z kodem (szablon „Reset Password” musi zawierać {{ .Token }}).
+
+  /// Login → e-mail (jak przy logowaniu); e-mail zostaje bez zmian.
+  static Future<String> emailDla(String emailLubLogin) async {
+    if (emailLubLogin.contains('@')) return emailLubLogin;
+    final dynamic znaleziony = await supabase.rpc('email_dla_loginu', params: {'p_login': emailLubLogin});
+    if (znaleziony is! String) throw const NiepoprawneDane('Nie ma konta z takim loginem.');
+    return znaleziony;
+  }
+
+  /// Wysyła na e-mail kod do ustawienia nowego hasła.
+  static Future<void> wyslijKodResetu(String email) async {
+    await supabase.auth.resetPasswordForEmail(email);
+  }
+
+  /// Kod z e-maila → sesja odzyskiwania → nowe hasło. Po wszystkim użytkownik jest zalogowany.
+  static Future<Uzytkownik> ustawNoweHaslo({required String email, required String kod, required String haslo}) async {
+    final odpowiedz = await supabase.auth.verifyOTP(email: email, token: kod, type: OtpType.recovery);
+    await supabase.auth.updateUser(UserAttributes(password: haslo));
+    final id = odpowiedz.user?.id ?? supabase.auth.currentUser?.id;
+    if (id == null) throw const NiepoprawneDane('Nie udało się zalogować po zmianie hasła.');
+    return pobierzProfil(id);
+  }
+
   static Future<void> wyloguj() async {
     try {
       await supabase.auth.signOut();
@@ -452,6 +477,16 @@ class BazaZgloszen {
         .toList();
   }
 
+  /// Zgłoszenia jednego autora (historia na ekranie konta), od najnowszych – z głosami, by pokazać szczegóły.
+  static Future<List<Zgloszenie>> pobierzMoje(String autorId) async {
+    final List<Map<String, dynamic>> wiersze = await supabase
+        .from('zgloszenia')
+        .select(_zAutoremIGlosami)
+        .eq('autor_id', autorId)
+        .order('data_dodania', ascending: false);
+    return wiersze.map((w) => ZgloszenieDTO.fromJson(w).doModelu()).whereType<Zgloszenie>().toList();
+  }
+
   static Future<Zgloszenie?> pobierz(String id) async {
     final Map<String, dynamic> wiersz =
         await supabase.from('zgloszenia').select(_zAutoremIGlosami).eq('id', id).single();
@@ -479,6 +514,7 @@ class BazaGlosow {
   /// Potwierdzenie / podważenie. Bazę pilnuje RLS (sql/05, sql/06),
   /// wagę ustawia trigger ustaw_wage_glosu, reputację autora – trigger po_glosie.
   static Future<void> oddaj(Glos glos, String zgloszenieId) async {
+    if (!glos.autor.mozeGlosowac()) throw const BrakUprawnien('Brak uprawnień do głosowania.');
     final dto = GlosDTO(
       zgloszenieId: _czyUuid(zgloszenieId) ? zgloszenieId : null,
       autorId: glos.autor.id,
@@ -537,7 +573,7 @@ class BazaKonta {
   static Future<DaneKonta> pobierz(String id) async {
     final wyniki = await Future.wait<dynamic>([
       BazaUzytkownikow.pobierzProfil(id),
-      _zgloszeniaAutora(id),
+      BazaZgloszen.pobierzMoje(id),
       BazaUzytkownikow.policz('glosy', id),
       BazaUzytkownikow.policz('komentarze', id),
     ]);
@@ -550,23 +586,13 @@ class BazaKonta {
       email = null;
     }
 
-    final wiersze = wyniki[1] as List<Map<String, dynamic>>;
     return DaneKonta(
       uzytkownik: wyniki[0] as Uzytkownik,
       email: email,
-      zgloszenia: wiersze
-          .map((w) => ZgloszenieDTO.fromJson(w).doModelu())
-          .whereType<Zgloszenie>()
-          .toList(),
+      zgloszenia: wyniki[1] as List<Zgloszenie>,
       liczbaGlosow: wyniki[2] as int,
       liczbaKomentarzy: wyniki[3] as int,
     );
-  }
-
-  static Future<List<Map<String, dynamic>>> _zgloszeniaAutora(String id) async {
-    final List<Map<String, dynamic>> wiersze =
-        await supabase.from('zgloszenia').select().eq('autor_id', id);
-    return wiersze;
   }
 }
 
@@ -613,6 +639,12 @@ String komunikatBledu(Object error) {
   }
   if (tekst.contains('duplicate key') && tekst.contains('glosy')) {
     return 'Już głosowałeś na to zgłoszenie.';
+  }
+  if (tekst.contains('token has expired') || tekst.contains('otp_expired') || tekst.contains('invalid token')) {
+    return 'Kod jest nieprawidłowy albo wygasł – wyślij nowy.';
+  }
+  if (tekst.contains('same_password') || tekst.contains('different from the old')) {
+    return 'Nowe hasło musi być inne niż poprzednie.';
   }
   if (tekst.contains('rate limit')) return 'Za dużo prób. Spróbuj za chwilę.';
   if (tekst.contains('network') ||

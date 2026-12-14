@@ -7,6 +7,7 @@ import 'baza/baza.dart';
 import 'baza/sekrety.dart';
 import 'baza/ztp.dart';
 import 'model/rozklad_jazdy.dart';
+import 'model/ulubione.dart';
 import 'widoki/content_view.dart';
 import 'widoki/kolory.dart';
 import 'widoki/ramka_telefonu.dart';
@@ -30,6 +31,8 @@ Future<void> main() async {
   }
   // profil z poprzedniego uruchomienia – zalogowany widzi aplikację od razu, bez ekranu logowania
   await BazaUzytkownikow.przygotujPamiec();
+  // ulubione linie i połączenia zapisane na urządzeniu (ekran Start, „Trasy”)
+  await Ulubione.wspolne.wczytaj();
 
   runApp(const MyApp());
 }
